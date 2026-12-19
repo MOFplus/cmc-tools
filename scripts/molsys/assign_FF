@@ -5,65 +5,43 @@
 
 (C) RS RUB 2024
 
-New script to assign force fields in an interactive way. 
+New script to assign force fields in an interactive way.
+All the actual work is done in molsys.util.assign (which can be used programmatically) ..
+this script contains only the TUI part.
 
-ToDo 
+ToDo
 - add more CLI options
 - add fixup of unassigend terms for fit setup
 
 
 """
 
-import molsys
 import sys
-import os
-import mofplus
-from molsys.util.timer import timer, Timer
-from molsys.util.aftypes import aftype, aftuple, afdict
-from molsys.util import elems
-from molsys.util.ffparameter import varpar
-import numpy as np
-
-
+import itertools
 from pathlib import Path
 import argparse
-import ruamel.yaml as ryaml
-import re
 
-import itertools
-from operator import getitem
-# from https://docs.python.org/3/library/itertools.html#itertools.combinations
-def subslices(seq):
-    "Return all contiguous non-empty subslices of a sequence."
-    # subslices('ABCD') → A AB ABC ABCD B BC BCD C CD D
-    slices = itertools.starmap(slice, itertools.combinations(range(len(seq) + 1), 2))
-    return map(getitem, itertools.repeat(seq), slices)
-
-
-
-# import logging
-# logging.basicConfig(filename="assign_FF.log", filemode="a", level=logging.ERROR)
+import molsys
+from molsys.util.timer import Timer
+from molsys.util import assign as mfpassign
+from molsys.util import napi
+from molsys.util.assign import RICS
 
 # new version of he script with interactive selections using prompt_toolkit
 try:
     import prompt_toolkit as pt
+    from prompt_toolkit.shortcuts import radiolist_dialog, checkboxlist_dialog
 except ImportError:
-    print ("No prompt_toolkit found. Please install with 'pip install prompt_toolkit'")
-    sys.exit(1)	
+    print("No prompt_toolkit found. Please install with 'pip install prompt_toolkit'")
+    sys.exit(1)
 try:
     from prettytable import PrettyTable
 except ImportError:
-    print ("No prettytable found. Please install with 'pip install prettytable'")
-    sys.exit(1)	
+    print("No prettytable found. Please install with 'pip install prettytable'")
+    sys.exit(1)
 
 ptprompt = pt.PromptSession()
-from prompt_toolkit.shortcuts import radiolist_dialog
 
-# load and init the lmpspots module
-# in order to have access to the reverse masks
-from pylmps import lammps_pots
-lpots = lammps_pots.lpots()
-lammps_pots.register_defaults(lpots)
 
 ### some utility functions
 def ptchooser(ptext, pvalues, default=None):
@@ -72,7 +50,7 @@ def ptchooser(ptext, pvalues, default=None):
         mode = " (Tab for choices, default is all): "
     else:
         mode = f" (Tab for choices, default is {default}): "
-    selection = ptprompt.prompt(ptext+mode, completer=completer)
+    selection = ptprompt.prompt(ptext + mode, completer=completer)
     if selection == "":
         if default != None:
             return [default]
@@ -81,34 +59,188 @@ def ptchooser(ptext, pvalues, default=None):
     else:
         return selection.strip().split()
 
-### a helper function to preprocess the raw param data comming from MOFplus
-# on this side (MOFplus) params can be wildcarded or truncated or both
-# therefore we use the aftypes objects which can be used for comparison. Note, that on the molecule side params are always complete
-def curate_params(ric, raw_par):
-    nbody = {"bnd" : 2, "ang" : 3, "dih" : 4, "oop" : 4, "cha" : 1, "vdw" : 1}
-    params = afdict(ric=ric) # this is a dictionary of aftuple objects (knows its ric to do permutations)
-    params.unset_retrieve_mode()
-    for pentry in raw_par:
-        parval = pentry["params"]
-        pot = pentry["pot"]
-        pname = [aftype(atypes[pentry["atype%1d"%(i+1)]], frags[pentry["frag%1d"%(i+1)]]["name"]) for i in range(nbody[ric])] # this is just a list of the aftypes (cold be truncated or wildcarded)
-        pname = aftuple(pname, ric=ric)
-        if pname not in params:
-            params[pname] = [(pot, parval)]
+
+def pt_progress(iterable, total, label=""):
+    """progress bar wrapper for the assigner"""
+    with pt.shortcuts.ProgressBar() as pb:
+        yield from pb(iterable, total=total)
+
+
+def print_unassigned(a):
+    ### check which params could not be assigned
+    print("\nChecking for unassigned terms")
+    unassigned, idx_ua = a.unassigned()
+    if all(len(t) == 0 for t in unassigned.values()):
+        print("no unassigned terms found")
+        return False
+    ua_tab = PrettyTable()
+    ua_tab.field_names = ["RIC", "term", "# occurences"]
+    for ric in RICS:
+        for i, t in enumerate(unassigned[ric]):
+            divider = i == len(unassigned[ric]) - 1
+            ua_tab.add_row([ric if i == 0 else "", str(t), len(idx_ua[ric][i])], divider=divider)
+    print(ua_tab)
+    return True
+
+
+def connect(args):
+    """connect to MOFplus (or the server given by --server) and return the online source"""
+    # server (alias or url), verify and credentials from ~/.mofplus.ini or MFPUSER/MFPPW (without: guest)
+    api = napi.connect(args.server, ca=args.ca, ask=lambda p, secret: ptprompt.prompt(p, is_password=secret))
+    return mfpassign.online_source(api)
+
+
+def choose_FFs(a):
+    print("All available FFs from MOFplus")
+    ffs = a.get_FFs()  # we get a dicitionary keyed by the name
+    ff_list = list(ffs.keys())
+    fftab = PrettyTable()
+    fftab.field_names = ["Name", "Private", "Comment"]
+    for f in ff_list:
+        fftab.add_row([f, f"{'X' if ffs[f]['private'] else '   '}", ffs[f]["comment"]])
+    print(fftab)
+    if args.FF is not None:
+        sel_ff = [f for f in args.FF if f in ff_list]  # CLI arguments have been given
+        print(f" -- FFs selected from CLI: {sel_ff}")
+    else:
+        sel_ff = ptchooser("\nSelect FF (None for bypassing MOFplus)", ff_list + ["None"], default="MOF-FF")
+    if sel_ff[0] == "None":
+        print(" -- WARNING: Parameter assignement from MOFplus will be bypassed ")
+        sel_ff = []
+    return sel_ff
+
+
+def choose_refsystems(a):
+    refs = list(a.refs.keys())
+    rtab = PrettyTable()
+    rtab.field_names = ["Priority", "Name", "# fits", "Comment"]
+    for r in a.refs.values():
+        rtab.add_row([r.priority, r.name, len(r.fits), r.comment])
+    print(rtab)
+    if args.ref is not None:
+        sel_ref = [r for r in refs if r in args.ref]  # CLI arguments have been given
+        print(f" -- Refsystems selected from CLI: {sel_ref}")
+    else:
+        sel_ref = ptchooser("\nSelect reference system", refs)
+    a.select_refsystems(sel_ref)
+    return
+
+
+def choose_fits(a):
+    # now we need to select the fits for each refsystem if there is more than one
+    # first we just use Prettytable to show what we have found
+    choices = {}
+    for r in a.refs.values():
+        if len(r.fits) == 1:
+            print(f"\nOnly one FF fit for refsystem {r.name}:")
         else:
-            params[pname].append((pot, parval))
-    return params
+            print(f"\nAvailable FF fits for refsystem {r.name}:")
+        ftab = PrettyTable()
+        ftab.field_names = ["#", "Created", "Comment", "Generic aftypes", "Aromatic fragments"]
+        # TODO need more details here but there might also be changes in the DB necessary
+        for i, f in enumerate(r.fits):
+            gen_aft = "X" if f["generic_atypes"] else ""
+            gen_arom = "X" if f["arom_frag"] else ""
+            ftab.add_row([i + 1, f["creationtime"], f["comment"], gen_aft, gen_arom])
+        print(ftab)
+        if len(r.fits) > 1:
+            sel_fit = ptchooser("\nSelect fit", [str(i + 1) for i in range(len(r.fits))], default="1")
+            choices[r.name] = int(sel_fit[0]) - 1
+    a.select_fits(choices)
+    return
+
+
+def debug_params(a):
+    for r in a.refs.values():
+        print(f" -- Debug: {r.name} params:")
+        for ric in RICS:
+            print(f" -- {ric}:")
+            for p in r.params[ric]:
+                print(f" --   {p}: {r.params[ric][p]}")
+    return
+
+
+def menu_drop(a):
+    unassigned, idx_ua = a.unassigned()
+    ua_rics = [ric for ric in RICS if unassigned[ric] != []]
+    rictype = ptchooser("Select RIC type", ua_rics)[0]
+    check = [(idx_ua[rictype][i], str(unassigned[rictype][i])) for i in range(len(unassigned[rictype]))]
+    chosen = checkboxlist_dialog(
+        title=f"Unassigned {rictype} terms", text="Select terms to be droped", values=check
+    ).run()
+    if chosen:
+        # flatten list of lists of ric indices
+        a.drop_terms(rictype, itertools.chain.from_iterable(chosen))
+    return
+
+
+def menu_fixup(a):
+    if not a.fit_setup:
+        print(" -- Need to set a refernce system name here")
+        a.setup_fit(ptchooser("Reference system", [root_name], default=root_name)[0])
+    unassigned, idx_ua = a.unassigned()
+    choices = ["MOF-FF"] + [ric for ric in RICS if unassigned[ric] != []]
+    rictype = ptchooser("Select RIC type to fixup", choices, default="MOF-FF")[0]
+    if rictype == "MOF-FF":
+        a.fixup_MOFFF()
+    else:
+        # find out which pots are available for this ric in lammps_pots
+        potnames = a.fitting_pots(rictype)
+        if len(potnames) == 0:
+            print(f" -- No fitting pots available for {rictype} in lammps_pots")
+            return
+        print(f" -- Available fitting pots for {rictype}:")
+        print(", ".join(potnames))
+        pot = ptchooser("Select pot to use for fixup", potnames, default=None)[0]
+        a.fixup_pot(rictype, pot)
+    return
+
+
+def menu_change(a):
+    if not a.fit_setup:
+        print(" -- Need to set a refernce system name here")
+        a.setup_fit(ptchooser("Reference system", [root_name], default=root_name)[0])
+    # TODO think about how to change vdw and charge params ... need to be consistent
+    rictype = ptchooser("Select RIC type to change", ["bnd", "ang", "dih", "oop"], default="bnd")[0]
+    term_list = a.changeable_terms(rictype)
+    if len(term_list) == 0:
+        return
+    values = [
+        (t, f"{e.refsys:20s} {t:60s} --> {e.prim_pot} / {e.cross}") for t, e in term_list.items()
+    ]
+    change_term = radiolist_dialog(
+        title="Change potential", text="Select term to change potential", values=values
+    ).run()
+    if change_term is None:
+        return
+    print(f" -- Selected term {change_term} to change potential")
+    # allowed are all entries in pot_list which are not cross terms .. but cross terms can be added
+    pchoices = {(p if len(c) == 0 else f"{p}/{','.join(c)}"): (p, c) for p, c in a.potential_choices(rictype)}
+    names = list(pchoices.keys())
+    sel = "".join(ptchooser("Select new potential", names, default=names[0]))
+    if sel not in pchoices:
+        print(f" -- Unknown potential {sel}")
+        return
+    new_pot, cross_terms = pchoices[sel]
+    print(f" -- Changing term {change_term} to {new_pot} (cross terms {cross_terms}) and setting up fit section")
+    keep = True
+    if new_pot == term_list[change_term].prim_pot:
+        print(f" -- NOTE: New potential {new_pot} is the same as the old one")
+        keep = ptchooser(" -- Do you want to keep parameters for the new potential?", ["Yes", "No"], default="Yes")[0] == "Yes"
+    a.change_potential(rictype, change_term, new_pot, cross_terms=cross_terms, keep_params=keep)
+    return
+
 
 ####################################### MAIN ########################################
 
-print ("""
+print("""
                   assign_ff
                   =========
 
-(C) CMC group RUB 2024 (R. Schmid)  
+(C) CMC group RUB 2024 (R. Schmid)
 
 New interactive FF assignement tool for pylmps (different from assign_FF in molsys)
-       
+
 """)
 
 # parse optional CLI arguments especially for batch usage
@@ -119,767 +251,136 @@ parser.add_argument("--FF", type=str, help="FF name on MOFplus to be considered"
 parser.add_argument("--ref", type=str, help="Reference system name on MOFplus to be considered", action="append")
 parser.add_argument("--debug", action="store_true", help="Debug mode (default: False)")
 parser.add_argument("--cache", type=str, default="", help='Path to save cache files (mfpx, refpar) (default: "")')
-parser.add_argument("--offline", type=str, default="", help='Path to offline assignement using cached files (mfpx, refpar) (default: "")')
-parser.add_argument("--skip", action="store_true", help="Use in cnnection with --offline .. allows to skip any assignement (default: False)")
+parser.add_argument(
+    "--offline",
+    type=str,
+    default="",
+    help='Path to offline assignement using cached files (mfpx, refpar) (default: "")',
+)
+parser.add_argument(
+    "--skip",
+    action="store_true",
+    help="Use in cnnection with --offline .. allows to skip any assignement (default: False)",
+)
 parser.add_argument("--ring", action="store_true", help="Detect small rings (3,4,5) (default: False)")
 parser.add_argument("--topoqeq", action="store_true", help="Add topoqeq params to par file (default: False)")
+napi.add_server_args(parser)  # --server and --ca
 args = parser.parse_args()
 name = Path(args.name)
 
-cache_files = False
+cache = None
 if args.cache != "":
     cache = Path(args.cache)
-    cache_files = True
     if not cache.exists():
-        print (f" -- Cache path {cache} does not exist")
-        os.makedirs(cache)
-        print (f" -- Cache files will be written to {cache}")
+        print(f" -- Cache path {cache} does not exist")
+        print(f" -- Cache files will be written to {cache}")
     else:
-        print (f" -- Cache files will be written to {cache} (existing files will be overwritten)")
+        print(f" -- Cache files will be written to {cache} (existing files will be overwritten)")
 
-offline = False
-if args.offline != "":
-    offline = True
+offline = args.offline != ""
+if offline:
     offline_path = Path(args.offline)
     if not offline_path.exists():
-        print (f" -- Offline path {offline_path} does not exist")
+        print(f" -- Offline path {offline_path} does not exist")
         if not args.skip:
             sys.exit(1)
-        else:
-            print (f" -- Skipping assignement")
+        print(" -- Skipping assignement")
     else:
-        print (f" -- Using offline files from {offline_path} to assign FFs")
-
+        print(f" -- Using offline files from {offline_path} to assign FFs")
+if args.skip and not offline:
+    print(" -- --skip is only possible with --offline")
+    sys.exit(1)
+if args.topoqeq and offline:
+    print(" -- --topoqeq is not possible with --offline (topoqeq params come from MOFplus)")
+    sys.exit(1)
 
 tm = Timer("ASSIGN_FF")
 # get runname and the mfpx file, load system
 root_name = name.stem
 m = molsys.mol.from_file(root_name + ".mfpx")
 
+# get the parameter source
+if not offline:
+    source = connect(args)
+elif args.skip:
+    print(" -- This is offline mode with skip: not assigning any FFs")
+    source = mfpassign.offline_source(None)
+else:
+    source = mfpassign.offline_source(offline_path)
+
+# the assigner sets up the ff addon (detects all rics)
+a = mfpassign.assigner(m, source, smallring=args.ring, progress=pt_progress)
+a.timer = tm
+
 if Path(root_name + ".ric").exists() and Path(root_name + ".par").exists():
-    print (f" -- Parameter files {root_name}.ric and {root_name}.par already exists")
-    print (" -- Do you want to load existing params or overwrite them?")
+    print(f" -- Parameter files {root_name}.ric and {root_name}.par already exists")
+    print(" -- Do you want to load existing params or overwrite them?")
     reload = ptchooser("Load ric/par or overwrite?", ["Load", "Overwrite"], default="Overwrite")[0]
     if reload == "Load":
-        print (" -- Loading existing ric/par files")
-        m.ff.read(root_name)
+        print(" -- Loading existing ric/par files")
+        a.load_ric_par(root_name)
 
-# At the moment the script still connects to MOFplus .. we could bypass this in the future
-# but in general also offline assigners should be able to connect to MOFplus
-
-mfpapi = mofplus.api() # open mofplus api connection with defaults ... could allow changes here
-print ("""
-Connecting to MOFplus API
-------------------------
-""")
-# now we need to connect and get the credentials first
-
-# try to get credentials for a login to MOFPLUS
-mode = ""
-try:
-    username, pw = mfpapi.credentials_from_rc()
-    mode = ".mfprc file"
-except IOError:
-    try:
-        print (" -- no .mofplusrc file")
-        username = os.environ['MFPUSER']
-        pw       = os.environ['MFPPW']
-        mode = "environment variables"
-    except KeyError:
-        print (" -- no environment variables")
-        username = ptprompt.prompt("Username: ")
-        pw = ptprompt.prompt("Password: ", is_password=True)
-        mode = "prompt"
-
-print (f" -- Got credentials for {username} from {mode}\n -- trying to connect")
-status = mfpapi.connect(username, pw)
-if status == None:
-    print (f" -- Connection failed")
-    sys.exit(1)
-else:
-    print (" -- Connection successful\n")
-
-######################################################################################################################
-# from here on we connect to MOFplus and get the data we need
-######################################################################################################################
-
-
-sp_atypes = mfpapi.get_special_atypes()
-m.addon("ff", special_atypes= sp_atypes, smallring=args.ring)
-
-# first we need to get all the aftypes from the mfp file
-aftypes = [aftype(aft.atype, aft.fragtype) for aft in m.ff.aftypes]
-# in order to assign aromatic fragments as if they were phenyl we need a second set of aftypes with the aromatic fragments replaced by phenyl
-phenyl_like = ["naph", "carbazol"] # TODO load from MOFplus
-aftypes2 = [aftype(aft.atype, "ph" if aft.fragtype in phenyl_like else aft.fragtype) for aft in aftypes]
-
-# before we start we make a list of rnames for each ric, becasue we need these later anyway
-rnames = {}
-for ric in ["bnd", "ang", "dih", "oop", "cha", "vdw"]:
-    rnames[ric] = [aftuple([aftypes[i] for i in r], ric=ric) for r in m.ff.ric_type[ric]]
-rnames2 = {}
-for ric in ["bnd", "ang", "dih", "oop", "cha", "vdw"]:
-    rnames2[ric] = [aftuple([aftypes2[i] for i in r], ric=ric) for r in m.ff.ric_type[ric]]
-
-
-saft = list(set(aftypes))
-saft.sort()
-saft= "\n -- " + "\n -- ".join([str(a) for a in saft])
-
-print (f"""
+saft = sorted(set(a.aftypes))
+saft = "\n -- " + "\n -- ".join([str(x) for x in saft])
+print(f"""
 Assigning FF for {root_name} with {m.get_natoms()} atoms.
 The system contains the following aftpyes (atomtypes and fragmenttypes):
 {saft}
 """)
 
-if not offline:
-
-    print ("All available FFs from MOFplus") 
-    # get all accesible FFs from MOFplus
-    ffs = mfpapi.get_FF() # we get a dicitionary keyed by the name
-    ff_list = list(ffs.keys())
-    fftab = PrettyTable()
-    fftab.field_names = ["Name", "Private", "Comment"]
-    for f in ff_list:
-        fftab.add_row([f, f'{"X" if ffs[f]["private"] else "   "}', ffs[f]["comment"]])
-    print (fftab)
-    if args.FF != None:
-        sel_ff = [f for f in args.FF if f in ff_list] # CLI arguments have been given
-        print (f" -- FFs selected from CLI: {sel_ff}")
-    else:
-        sel_ff = ptchooser("\nSelect FF (None for bypassing MOFplus)", ff_list + ["None"], default="MOF-FF")
-    if sel_ff[0] == "None":
-        print (" -- WARNING: Parameter assignement from MOFplus will be bypassed ")
+if args.skip:
+    a.ffs = ["FIT-FF"]
+else:
+    if offline:
+        print(f" -- Loading offline files from {offline_path}")
         sel_ff = []
     else:
-        sel_ff_id = [ffs[s]["id"] for s in sel_ff]
-
-    # if len(sel_ff) == 0:
-    #     print (" -- No FFs selected, exiting")
-    #     sys.exit(1)
-
-    # only if we have selected FFs we need to go on with the assignement
-    # TODO check if these refsystems have fits that are part of the chosen selection of FFs ... otherwise we can discard them anyway.
-    #          --> needs preloading fit stuff for all refsystems or we check this server side and send refsys only if accesible fits exist.
-    print ("\nGet potential reference systems from MOFplus")
-    with tm("get refsystems"):
-        # now select all reference systems of relevance
-        frags = m.fragments.get_fragnames()
-        ref_dict = mfpapi.get_refs_from_frags(frags)
-        all_refs = []
-        for f,r in ref_dict.items():
-            all_refs.extend(r)
-        all_refs = list(set(all_refs))
-        refs = []
-        frags = set(frags)
-        frag_dict = mfpapi.get_frags_from_refs(all_refs)
-        for r,fs in frag_dict.items():
-            if len(set(fs) - frags) == 0: # that means all fragments of the refsystem are present in the system
-                refs.append(r)
-        # get info for all refs
-        ref_dict = {}
-        if len(refs) > 0:
-            for r in refs:
-                ref_dict.update(mfpapi.get_FFrefs(name=r))
-            refs.sort(key=lambda x: ref_dict[x]["priority"], reverse=True)
-            rtab = PrettyTable()
-            rtab.field_names = ["Priority", "Name", "Comment"]
-            for r in refs:
-                rd = ref_dict[r]
-                rtab.add_row([rd["priority"], r, rd["comment"]])
-            print (rtab)
-            if args.ref != None:
-                sel_ref = [r for r in refs if r in args.ref] # CLI arguments have been given
-                print (f" -- Refsystems selected from CLI: {sel_ref}")
-            else:
-                sel_ref = ptchooser("\nSelect reference system", refs)
-            sel_ref_dict = {}
-            for r in sel_ref:
-                sel_ref_dict[r] = ref_dict[r]
-            ref_dict = sel_ref_dict # drop all we do not need anymore
+        sel_ff = choose_FFs(a)
+    if offline or len(sel_ff) > 0:
+        print("\nGet potential reference systems")
+        a.find_refsystems(sel_ff)
+        if len(a.refs) == 0:
+            if offline:
+                print(" -- No reference systems found in offline path, consider using the --skip option to skip assignement")
+                sys.exit(1)
+            print(" -- No reference systems found matching the fragments in the system")
         else:
-            print (" -- No reference systems found matching the fragments in the system")
-            
-    with tm("get fits"):
-        # get the corresponding fits for the selected refsystems and selected FFs
-        fit_dict = {}
-        for r in list(ref_dict.keys()):
-            fits = []
-            for ff in sel_ff_id:
-                fits.extend(mfpapi.get_FFfits(refID1=ref_dict[r]["id"], FFID=ff))
-            # if there is no fit for the refsys in the chosen FFs we delete the refsys from the list
-            if len(fits) == 0:
-                del ref_dict[r]
-            else:
-                fit_dict[r] = fits
-        # now we need to select the fits for each refsystem if there is more than one
-        # first we just use Prettytable to show what we have found
-        for r in fit_dict:
-            fits = fit_dict[r]
-            if len(fits) == 1:
-                print (f"\nOnly one FF fit for refsystem {r}:")
-            else:
-                print (f"\nAvailable FF fits for refsystem {r}:")
-            ftab = PrettyTable()
-            ftab.field_names = ["#", "Created", "Comment", "Generic aftypes", "Aromatic fragments"] # TODO need more details here but there might also be changes in the DB necessary
-            for i,f in enumerate(fits):
-                gen_aft = "X" if f["generic_atypes"] else ""
-                gen_arom = "X" if f["arom_frag"] else ""
-                ftab.add_row([i+1, f["creationtime"], f["comment"], gen_aft, gen_arom])  # TODO: shall we ask if arom_frags to be used or do it if it is set?
-            print (ftab)
-            if len(fits) == 1:
-                sel_fit = 0
-            else:    	
-                sel_fit = ptchooser("\nSelect fit", [str(i+1) for i in range(len(fits))], default="1")
-                sel_fit = int(sel_fit[0]-1)
-            fit_dict[r] = fits[sel_fit]
-
-    with tm("get frag graphs"):
-        # as a next step we need to retrieve the fraggraphs for all refsystems
-        rmol = {}
-        for r in ref_dict:
-            rmol[r] = mfpapi.get_mol_from_db(ref_dict[r]["graph"])
-            rmol[r].addon("fragments")
-            rmol[r].fragments.make_frag_graph()
-            ## DEBUG DEBUG
-            # rmol[r].fragments.frag_graph.save(f"{r}_fgraph.gt")
-            # rmol[r].write(f"{r}.mfpx")
-
-elif offline and not args.skip:
-
-    # get all the necessary info from the cache files
-    # the assumption is that the file names represent the refsysnames and we have pairs of mfpx and refpar
-    # so we chack for the mfpx and load the mol objects, then we load the refpar and do the paramter "curation"
-    # as if it would be downloaded from MOFplus
-    print (f" -- Loading offline files from {offline_path}")    
-    ref_list = []
-    ref_prio = {}
-    rmol = {}
-    ref_params = {}
-    fit_dict = {}
-    for f in offline_path.glob("*.mfpx"):
-        ref = f.stem
-        print (f" -- Loading {ref} from {f}")
-        rmol[ref] = molsys.mol.from_file(str(f)) # molsys.mol does not like Path obejcts :-(
-        rmol[ref].addon("fragments")
-        rmol[ref].fragments.make_frag_graph()
-        # now we need to load the corresponding refpar file
-        refpar = offline_path / f"{ref}.refpar"
-        if not refpar.exists():
-            print (f" -- WARNING: No refpar file found for {ref} in {offline_path}")
-        else:
-            ref_list.append(ref)
-            print (f" -- Loading refsys {ref}")
-            with open(refpar, "r") as yamlf:
-                yaml = ryaml.YAML(typ="safe")
-                par_yaml = yaml.load(yamlf)
-            # now we need to get the params from the yaml file
-            ric_pars = {}
-            for ric in ["bnd", "ang", "dih", "oop", "cha", "vdw"]:
-                rpar = afdict(ric=ric) # this is a dictionary of aftuple objects (knows its ric to do permutations)
-                rpar.unset_retrieve_mode()
-                for p in par_yaml[ric]:
-                    pentry = par_yaml[ric][p]
-                    if "assign" in pentry:
-                        if pentry["assign"] == False:
-                            # this is a special case where the parameter is not assignable  
-                            # we just skip it
-                            if args.debug:
-                                print (f" -- Skipping non-assignable parameter {p} in {ric} for ref {ref}")
-                            continue
-                    # need to split the p string into the atype@frag parts and generate an aftuple
-                    proot = (p.split("|")[0].split("->")[1])[1:-1] # this is to remove the parantheses around the string
-                    pname = [aftype(a.split("@")[0],a.split("@")[1]) for a in proot.split(",")]
-                    pname = aftuple(pname, ric=ric)
-                    pot = pentry["pot"]
-                    pard = pentry["par"]
-                    parl = [pard[nm] for nm in lpots.rics[ric][pot].params]
-                    if pname not in rpar:
-                        rpar[pname] = []
-                    rpar[pname].append((pot, parl))
-                ric_pars[ric] = rpar
-            ref_params[ref] = ric_pars
-            # now we need to get the settings from the MOFplus_settings section
-            fit_dict[ref] = {}
-            fit_dict[ref]["generic_atypes"] = par_yaml["MOFplus_settings"]["generic_atypes"]
-            fit_dict[ref]["arom_frag"] = par_yaml["MOFplus_settings"]["arom_frag"]
-            if "prio" in par_yaml["MOFplus_settings"]:
-                ref_prio[ref] = par_yaml["MOFplus_settings"]["prio"]
-            else:
-                ref_prio[ref] = rmol[ref].get_natoms() # this is a fallback to the number of atoms in the refsystem
-    # in order to get the priority right we sort the refs by priority (or natoms) and add in this order to ref_dict 
-    ref_list = sorted(ref_list, key=lambda x: ref_prio[x], reverse=True)
-    ref_dict = {r : None  for r in ref_list}
-    # check if anything was found locally   
-    if len(ref_dict) == 0:
-        print (" -- No reference systems found in offline path, consider using the --skip option to skip assignement")
-        sys.exit(1)
-    # optinally choose which offline refsys to use here
-    # end of offline part
-    sel_ff = ["LOCAL-FF"] # default for offline mode TODO keep FF in cache and load from there
-else:
-    print (" -- This is offline mode with skip: not assigning any FFs")
-    sel_ff = ["FIT-FF"]
-
-
-# main refsys detection loop ... refsys not occuring in the system will be discarded
-# NOTE this is run in regular online or offline mode
-
-if not args.skip:
-    print ("\nDetecting reference systems by subgraph search on fragment graph of the system")
-    with tm("detect refsystems"):
-        rfrags = {}
-        ratoms = {}
-        # DEBUG DEBUG
-        # for v in m.fragments.frag_graph.vertices():
-        #     print (f" -- Vertex {v} {m.fragments.frag_graph.vp.type[v]}{m.fragments.frag_graph.vp.type2[v]}")
-        for ref in list(ref_dict.keys()):
-            print (" -- Searching for refsys %s" % ref)
-            if fit_dict[ref]["arom_frag"]:
-                print (" --    Searching on fragment graph with aromatic fragments replaced by ph")
-                rfidx = m.graph.find_subgraph(m.fragments.frag_graph, rmol[ref].fragments.frag_graph, graph_property=m.fragments.frag_graph.vp.type2)
-            else:
-                rfidx = m.graph.find_subgraph(m.fragments.frag_graph, rmol[ref].fragments.frag_graph)
-            if len(rfidx) > 0:
-                raidx = []
-                for rf in rfidx:
-                    a = []
-                    for f in rf:
-                        a.extend(m.fragments.frag_graph.vp.atom_map[f])
-                    raidx.append(a)
-                rfrags[ref] = rfidx
-                ratoms[ref] = raidx
-                print ("       Found %d subgraphs" % len(rfidx))	
-            else:
-                print ("       seems not to occur -> deleting %s" % ref)
-                del ref_dict[ref]
-
-# in offline mode we have read the params already from the refpar files (even non-existing ones)
-# but in online mode we need now to get the params from MOFplus
-
-if not offline:
-    ### get all the frag and atype names to build the potential names later
-    with tm("collect frag and atype entries"):
-        frags = mfpapi.get_FFfrags_all()
-        atypes = mfpapi.get_atypes()
-
-
-    print ("\nCollecting FF parameters from MOFplus for the detected refsystems")
-    ### collect all params of the relevant refsystems from the database
-    with tm("download and curate all params"):
-        ref_params = {}
-        for ref in ref_dict:
-            print (f" -- Download params for refsystem {ref} from MOFplus")
-            ric_pars = {}
-            for ric in ["bnd", "ang", "dih", "oop", "cha", "vdw"]:
-                ric_pars[ric] = curate_params(ric, mfpapi.get_params(ric, str(fit_dict[ref]["id"]))) # fitid needs to be a string
-            ref_params[ref] = ric_pars
+            if not offline:
+                choose_refsystems(a)
+                choose_fits(a)
+            a.load_refsystems()
+            print("\nDetecting reference systems by subgraph search on fragment graph of the system")
+            a.detect_refsystems()
+            print("\nCollecting FF parameters for the detected refsystems")
+            a.load_params(cache=cache)
             if args.debug:
-                print (f" -- Debug: {ref} params:")
-                for ric in ["bnd", "ang", "dih", "oop", "cha", "vdw"]:
-                    print (f" -- {ric}:")
-                    for p in ric_pars[ric]:
-                        print (f" --   {p}: {ric_pars[ric][p]}")
-            if cache_files:
-                # write out the params to a yaml file
-                print (f" -- Writing params to {cache}/{ref}.refpar")
-                rmol[ref].write(f"{cache}/{ref}.mfpx")
-                # convert the assignable params in ric_pars to a dict equivalent to the one written by the ff addon
-                # this needs not to be identical (no hash, no version, no settings, since only the necessary things for assignement
-                # need to be cached. This also indicates which parts of a par file are needed for the assignement)
-                par_yaml = {}
-                for ric in ["bnd", "ang", "dih", "oop", "cha", "vdw"]:
-                    par_yaml[ric] = {}
-                    for p in ric_pars[ric]:
-                        pots = ric_pars[ric][p]
-                        for pot, parval in pots:
-                            if pot != "equiv":  # this is a hack to remove the equiv stuff which is in the DB ... hope not to need this in the future anymore.
-                                lpts = lpots.rics[ric][pot]
-                                potname = f"{pot}->{p}|{ref}" # with "!s" we force the string representation of the aftuple
-                                parval_dict = ryaml.CommentedMap()
-                                for i, v in enumerate(parval):
-                                    parval_dict[lpts.params[i]] = v
-                                    parval_dict.yaml_add_eol_comment("# " + lpts.units[i], key=lpts.params[i])
-                                par_yaml[ric][potname] = {"pot": pot, "par": parval_dict}
-                # we need to store if fit_dict[ref]["arom_frag"] is set
-                # this is important for the assignement later
-                mfp_settings = {}
-                mfp_settings["generic_atypes"] = fit_dict[ref]["generic_atypes"]
-                mfp_settings["arom_frag"] = fit_dict[ref]["arom_frag"]
-                par_yaml["MOFplus_settings"] = mfp_settings
-                # write out the yaml file
-                yaml = ryaml.YAML()
-                yaml.indent(mapping=4, sequence=6, offset=2)
-                yaml.default_flow_style = False
-                yaml.prefix_colon = ' '
-                f = open(f"{cache}/{ref}.refpar", "w")
-                yaml.dump(par_yaml, f)
-                f.close()
-
-######################################################################################################
-# now we have all the params in the ref_params dictionary
-# and the refsystems in the ref_dict dictionary
-#######################################################################################################
-
-
-if not args.skip:
-    ### main loop of assignement
-    # things tested and found to work:
-    # - instead of testing ric against each of the refsystem subsys make a flat set for each refsys (improvement is 2 orders of mag in execution time per iteration)
-    #      use code from here: https://stackoverflow.com/questions/952914/how-do-i-make-a-flat-list-out-of-a-list-of-lists
-    print ("\nAssigning FF parameters to the system")
-    with tm("identify rics in refsystems and assign params"):
-        ref_atomsets = {}
-        for ref in ref_dict:
-            flat = itertools.chain.from_iterable(ratoms[ref])
-            ref_atomsets[ref] = set(flat)
-        for ric in ["bnd", "ang", "dih", "oop", "cha", "vdw"]:
-            for ref in ref_dict:
-                ref_params[ref][ric].set_retrieve_mode()
-            print (" -- Assigning %s terms" % ric)
-            parind = m.ff.parind[ric]
-            par = m.ff.par[ric]
-            param_substitutions = []
-            with pt.shortcuts.ProgressBar() as pb:
-                for i,r in pb(enumerate(m.ff.ric_type[ric]), total=len(m.ff.ric_type[ric])): # r is the atom index list of the specific ric
-                    if parind[i] == None:
-                        rname  = rnames[ric][i]
-                        rname2 = rnames2[ric][i] # alternative name if aromatic frags are cast to ph
-                        sr = set(r)
-                        # loop over all relevant refsystems and check if we have a match
-                        for ref in ref_dict:
-                            par_dict = ref_params[ref][ric]
-                            sref = ref_atomsets[ref]
-                            if fit_dict[ref]["arom_frag"]:
-                                rn = rname2
-                            else:
-                                rn = rname
-                            if sr.issubset(sref):
-                                if rn in par_dict:
-                                    pnames = [] # the pname is a list .. if there are more than one potential acting on this ric we append
-                                    for e in par_dict[rn]:
-                                        pot, parval = e
-                                        if pot != "equiv":  # this is a hack to remove the equiv stuff which is in the DB ... hope not to need this in the future anymore.
-                                            if par_dict.found_full:
-                                                pn = f"{pot}->{rn!s}|{ref}" # with "!s" we force the string representation of the aftuple
-                                            else:
-                                                pn = f"{pot}->{par_dict.replaced_key!s}|{ref}" # in case of a wildcarded or truncated param we need to use the replaced key
-                                            # DEBUG logging
-                                            # logging.debug(f" -- Found {ric} params for atoms {r} with name {rn} in refsystem {ref} as {pn}")
-                                            if pn not in par:
-                                                if not par_dict.found_full and par_dict.reversed and ric in ["ang", "dih"]:
-                                                    # need to reverse the params with the help of lammps_pots reverse masks
-                                                    parval = lpots.rics[ric][pot].revert_params(parval)
-                                                par[pn] = (pot, parval) # add tuple from pot and values to par dictionary if not there yet
-                                                if fit_dict[ref]["arom_frag"] and rname != rname2:
-                                                    param_substitutions.append((rname, pn))
-                                                # Note: flags found_full and reversed are valid until next ref loop
-                                                # print (f"DEBUG: got {ric} params for {pn}: full={par_dict.found_full} reversed={par_dict.reversed}")
-                                            pnames.append(pn)
-                                    parind[i] = pnames
-                                    # we have found a matching parameter for the ref system and have to leave the loop (no need to check further refsystems)
-                                    break
-            if len(param_substitutions) > 0:
-                print (f" -- Substituting {len(param_substitutions)} aromatic fragment params")
-                for rname, pn in param_substitutions:
-                    print (f"      {rname} -> {pn}")
-
+                debug_params(a)
+            print("\nAssigning FF parameters to the system")
+            a.assign()
+    else:
+        a.ffs = []
 
 ######################### Done with assignement ########################################
 
-def check_unassigned():
-    ### check which params could not be assigned:
-    print ("\nChecking for unassigned terms")
-    unassigned = {}
-    idx_ua = {}
-    is_unassigned = False
-    ua_tab = PrettyTable()
-    ua_tab.field_names = ["RIC", "term", "# occurences"]
-    for ric in ["bnd", "ang", "dih", "oop", "cha", "vdw"]:
-        parind = m.ff.parind[ric]
-        ua_terms = []
-        ua_idx = []
-        for i,r in enumerate(m.ff.ric_type[ric]):
-            if parind[i] == None:
-                is_unassigned = True
-                rname = rnames[ric][i]    
-                if not rname in ua_terms:
-                    ua_terms.append(rname)
-                    ua_idx.append([i])
-                else:
-                    idx = ua_terms.index(rname)
-                    ua_idx[idx].append(i)
-        unassigned[ric] = ua_terms
-        idx_ua[ric] = ua_idx
-        for i in range(len(ua_terms)):
-            divider = (i == len(ua_terms)-1)
-            ua_tab.add_row([ric if i==0 else "", str(ua_terms[i]), len(ua_idx[i])], divider=divider)
-            # logging.debug(f" Unassigned {ric} term {ua_terms[i]} with {len(ua_idx[i])} occurences: ")
-            # for j in ua_idx[i]:
-            #     logging.debug(f" -- Atoms: {m.ff.ric_type[ric][j]}")
-    if is_unassigned:
-        print (ua_tab)
-    else:
-        print ("no unassigned terms found")
-    return (is_unassigned, unassigned, idx_ua)
-
-is_unassigned, unassigned, idx_ua = check_unassigned()
-
 ################### FIXUP PART ###################################################################################
-# now we can fix up missing params using fit entries and write out
-# here all the logic to handle unassigned terms (make them fittable) will go
-
-
-# some helper functions
-def split_aftype(aftype):
-    ec = aftype.atype
-    ec = ec.split("_")[0]
-    num = re.search(r'\d+', ec)
-    if num:
-        num = num.group(0)
-        ec = ec.replace(num, "")
-        num = int(num)
-    else:
-        num = -1
-    return ec, num
-
-# helper to generate params list for new potential from lammps_pots defaults
-def generate_params(ric, ilist, pot, term, pvn_count=None):
-    """
-    Generate a list of default parameters for a given potential type.
-
-    Args:
-        ric (str): The type of interaction (e.g., "bnd", "ang", "dih", "oop", "cha", "vdw").
-        ilist (list): List of rics (atom indices) for which to generate parameters.
-        pot (str): The potential type (e.g., "mm3", "morse", "fourier", etc.).
-        term (str): The term name in the format "pot->(atom1, atom2, ...)|refsys".
-        pvn_count (int, optional): A counter to create unique variable names for parameters.    
-
-    This is used to create initial parameters for unassigned terms.
-    """
-    fit_type = lpots.rics[ric][pot].fit_type
-    fit_range = lpots.rics[ric][pot].fit_range
-    params = []
-    for j, ft in enumerate(fit_type):
-        if ft == "geom":
-            # geom type means get values from actual structure NOTE all values should be similar within a tolerance
-            vals = []
-            for r in ilist:
-                vals.append(float(m.ff.ric_type[ric][r].value))
-            vals = np.array(vals)
-            val = float(vals.mean())
-            delta_val = vals.std()
-            if delta_val > 0.1:
-                print(f" -- WARNING: For {ric} term {term} a deviation of {delta_val:.3f} for the individual geoms in the refstructure was found.")
-                print (f" -- Values: {vals}")
-                print (f" -- Mean:   {vals.mean()} +- {vals.std()}")
-            frng = [val * (1.0 - fit_range[j] / 100.0), val * (1.0 + fit_range[j] / 100.0)]
-        elif ft == "val":
-            val = 0.0
-            frng = fit_range[j]
-        elif ft == "expl":
-            val = fit_range[j]
-            frng = None
-        else:
-            raise ValueError(f"Unknown fit type {ft} in potential {pot} for {ric}")
-        params.append(val)
-        # only fit for geom or val type params
-        if ft in ("geom", "val"):
-            # invent a new name
-            if pvn_count != None:
-                # pvn_count is given so we can use it
-                pvn_name = f"${ric[0]}{pvn_count}_{j}"
-                if pvn_name not in m.ff.par.variables:
-                    m.ff.par.variables[pvn_name] = varpar(m.ff.par, name=pvn_name, val=val, range=frng)
-                    m.ff.par.variables[pvn_name].pos = [(ric, term, j)]
-                    print(f" -- Adding variable {pvn_name} for {ric} term with value {val} and range {frng}")
-                else:
-                    # if the variabel is used already just append to pos!!
-                    print(f" -- WARNING: Variable {pvn_name} already exists in par.variables, using existing one")
-            else:
-                # no pvn_count so we need to find the first unused number
-                pvn_count = 0
-                while f"${ric[0]}{pvn_count}_{j}" in m.ff.par.variables:
-                    pvn_count += 1
-                pvn_name = f"${ric[0]}{pvn_count}_{j}"
-                m.ff.par.variables[pvn_name] = varpar(m.ff.par, name=pvn_name, val=val, range=frng)
-                m.ff.par.variables[pvn_name].pos = [(ric, term, j)]
-                print(f" -- Adding variable {pvn_name} for {ric} term with value {val} and range {frng}")
-    # return the list of parameters
-    return params
-
-def del_params(m, ric, pot, term):
-    """delete params from par dict and potentially all variables that are associated with this term.
-    This is used to remove parameters that are not needed anymore, e.g. when a term is removed or replaced.
-
-    Args:
-        m (mol object): THE mol object with the ff addon
-        ric (string): current ric type, e.g. "bnd", "ang", "dih", "oop", "cha", "vdw"
-        pot (string): the potential type, e.g. "mm3", "morse", "fourier", etc.
-        term (string): the term like mm3->(....)|refsys
-    """
-    if term in m.ff.par[ric]:
-        del m.ff.par[ric][term]
-        # print ("DEBUG: Deleted term %s for %s potential %s" % (term, ric, pot))
-        # now search for all variables that are associated with this term
-        # we need to search for each potential param in that term
-        for i in range(len(lpots.rics[ric][pot].params)):
-            found, j = m.ff.par.variables.finditem(ric, term,i)
-            # print (f"DEBUG: Searching for variable {ric} {term} {i} -> found {found} at pos {j}")
-            if found:
-                del m.ff.par.variables[found].pos[j]
-                if len(m.ff.par.variables[found].pos) == 0:
-                    # if there are no positions left, we can delete the variable
-                    del m.ff.par.variables[found]
-                    print(f" -- Deleted variable {found} for {ric} term {term}")
-    return
-
-# TODO .. this is partly redundant and shares a lot wth the MOF-FF helper that follows. problem is that in MOF-FF 
-#         differnt terms can get different types depending if they are metal or not.
-def fixup_unassigned_pot(m, unassigned, idx_ua, ric, pot):
-    refsys = m.ff.refsysname
-    rtyp = m.ff.ric_type[ric] # list of lists of atom indices for each ric
-    par = m.ff.par[ric] # dict of params (key is the potname, value is a tuple of (pot, parval))
-    parind = m.ff.parind[ric] # list of lists of potnames for each ric
-    print (f" -- Fixing up unassigned {ric} terms")
-    pvn_count = 0
-    for i, ua in enumerate(unassigned):
-        ilist = idx_ua[i]
-        ats = [split_aftype(a) for a in ua]
-        # generate the potential name
-        potname = f"{pot}->{ua!s}|{refsys}" # with "!s" we force the string representation of the aftuple
-        # put it into the parind at all locations of the unassigned term
-        for j in ilist:
-            parind[j] = [potname] # no crossterms at this point
-        assert potname not in par, f" -- ERROR: Potential {potname} already in par dictionary for {ric}!"
-        # now we need to add the potential and parameters to the par dictionary
-        if ric not in ("cha", "vdw"):
-            params = generate_params(ric, ilist, pot, potname, pvn_count)
-            pvn_count += 1                           
-            par[potname] = (pot, params)
-            print (f" -- Adding {ric} term {ua} with potential {potname} and parameters {params}")            
-        elif ric == "cha":
-            # get sigma from elems tables
-            sig = elems.sigmas[ats[0][0]] if ats[0][0] in elems.sigmas else 0.01
-            if sig == 0.01:
-                print (f" -- WARNING: No sigma found for {ats[0][0]} in elems table, using 0.01")
-            par[potname] = (pot, [0.0, sig])
-            print (f" -- Adding cha term {ua} with potential {potname} and parameters {[0.0, sig]}")
-        elif ric == "vdw":
-            # get vdw params from elems tables
-            epluscoord = "%s%d" % tuple(ats[0])
-            if epluscoord in elems.vdw_prm:
-                vdwpar = elems.vdw_prm[epluscoord]
-            else:
-                if ats[0][0] in elems.vdw_prm:
-                    vdwpar = elems.vdw_prm[ats[0][0]]
-                else:
-                    print (f" -- WARNING: No vdw parameters found for {ats[0][0]} in elems table, using default values (zero vdW)!  ")
-                    vdwpar = [1.0, 0.0]
-            par[potname] = (pot, vdwpar)
-            print (f" -- Adding vdw term {ua} with potential {potname} and parameters {vdwpar}")
-    print (" -- WARNING: This is just an initial guess using MOF-FF rules! Please check the parameters and adjust them if necessary!")
-    return
-
-# helper functions to fixup unassigned terms (this will be fittable automatically)
-def fixup_unassigned_MOFFF(m, unassigned, idx_ua):
-    refsys = m.ff.refsysname
-    for ric in unassigned:
-        if (len(unassigned[ric]) > 0):
-            rtyp = m.ff.ric_type[ric] # list of lists of atom indices for each ric
-            par = m.ff.par[ric] # dict of params (key is the potname, value is a tuple of (pot, parval))
-            parind = m.ff.parind[ric] # list of lists of potnames for each ric
-            print (f" -- Fixing up unassigned {ric} terms")
-            pvn_count = 0
-            for i, ua in enumerate(unassigned[ric]):
-                ilist = idx_ua[ric][i]
-                ats = [split_aftype(a) for a in ua]
-                met = [(e[0] in elems.metals) for e in ats]
-                # now we need to find a potential that matches the atypes .. this is hacky becasue we need to do this per ric
-                if ric == "bnd":
-                    pot = "mm3"
-                    if met[0] or met[1]:
-                        pot = "morse"
-                elif ric == "ang":
-                    pot = "mm3"
-                    if met[1] and ats[1][1] > 4:
-                        pot = "fourier"
-                elif ric == "dih":
-                    pot = "cos3"
-                elif ric == "oop":
-                    pot = "harm"
-                elif ric == "cha":
-                    pot = "gaussian"
-                elif ric == "vdw":
-                    pot = "buck6d"    
-                else:
-                    print (f" -- WARNING: Unknown RIC type {ric} in fixup_unassigned_MOFFF")
-                    continue               
-                # generate the potential name
-                potname = f"{pot}->{ua!s}|{refsys}" # with "!s" we force the string representation of the aftuple
-                # put it into the parind at all locations of the unassigned term
-                for j in ilist:
-                    parind[j] = [potname] # no crossterms at this point
-                assert potname not in par, f" -- ERROR: Potential {potname} already in par dictionary for {ric}!"
-                # now we need to add the potential and parameters to the par dictionary
-                if ric not in ("cha", "vdw"):
-                    params = generate_params(ric, ilist, pot, potname, pvn_count)
-                    pvn_count += 1                           
-                    par[potname] = (pot, params)
-                    print (f" -- Adding {ric} term {ua} with potential {potname} and parameters {params}")
-                elif ric == "cha":
-                    # get sigma from elems tables
-                    sig = elems.sigmas[ats[0][0]] if ats[0][0] in elems.sigmas else 0.01
-                    if sig == 0.01:
-                        print (f" -- WARNING: No sigma found for {ats[0][0]} in elems table, using 0.01")
-                    par[potname] = (pot, [0.0, sig])
-                    print (f" -- Adding cha term {ua} with potential {potname} and parameters {[0.0, sig]}")
-                elif ric == "vdw":
-                    # get vdw params from elems tables
-                    epluscoord = "%s%d" % tuple(ats[0])
-                    if epluscoord in elems.vdw_prm:
-                        vdwpar = elems.vdw_prm[epluscoord]
-                    else:
-                        if ats[0][0] in elems.vdw_prm:
-                            vdwpar = elems.vdw_prm[ats[0][0]]
-                        else:
-                            print (f" -- WARNING: No vdw parameters found for {ats[0][0]} in elems table, using default values (zero vdW)!  ")
-                            vdwpar = [1.0, 0.0]
-                    par[potname] = (pot, vdwpar)
-                    print (f" -- Adding vdw term {ua} with potential {potname} and parameters {vdwpar}")
-    print (" -- WARNING: This is just an initial guess using MOF-FF rules! Please check the parameters and adjust them if necessary!")
-    return
-
-fit_setup = False
-def setup_fix(m, root_name):
-    global fit_setup
-    if fit_setup:
-        return
-    print (" -- Need to set a refernce system name here")
-    m.ff.refsysname = ptchooser("Reference system", [root_name], default=root_name)[0]
-    # set up the fit stuff (attach varables and compute rics)
-    m.ff.ric.compute_rics()
-    m.ff.par.attach_variables()
-    fit_setup = True
-    return
-
 # main part for assigning unassigned or editing pots
 # we loop until Quit is chosen. the Quit option appears only if all are assigned (this could be just initial params with a fit section)
+is_unassigned = print_unassigned(a)
 done = False
 while not done:
     if not is_unassigned:
-        print ("\nAll terms in the system are assigned")
+        print("\nAll terms in the system are assigned")
     else:
-        print ("\nSome terms could not be assigned (see table above)")
-        print (" -- adding missing terms as to be fit")
-    print ("\nOptions:")
-    print (" Fixup RICs with unassigned terms")
-    print (" Drop RICs with unassigned terms")
-    print (" Change potentials or make fitable")
+        print("\nSome terms could not be assigned (see table above)")
+        print(" -- adding missing terms as to be fit")
+    print("\nOptions:")
+    print(" Fixup RICs with unassigned terms")
+    print(" Drop RICs with unassigned terms")
+    print(" Change potentials or make fitable")
     options = ["Fixup_RICs", "Drop_RICs", "Change"]
     default = "Fixup_RICs"
     if not is_unassigned:
-        print (" Write par/ric and quit")
+        print(" Write par/ric and quit")
         options.append("Quit")
         default = "Quit"
     choice = ptchooser("Select option", options, default=default)[0]
@@ -887,156 +388,29 @@ while not done:
         done = True
         continue
     elif choice == "Drop_RICs":
-        ua_rics = [ric for ric in ["bnd", "ang", "dih", "oop", "cha", "vdw"] if unassigned[ric] != []]
-        rictype = ptchooser("Select RIC type", ua_rics)[0]
-        check = [(idx_ua[rictype][i], str(unassigned[rictype][i])) for i in range(len(unassigned[rictype]))]
-        chosen = pt.shortcuts.checkboxlist_dialog(title=f"Unassigned {rictype} terms", text="Select terms to be droped", values=check).run()
-        # now delete all the chosen rics in the ff addon (ric itself and parind)
-        # flatten list of lists and sort in reverse order .. then del each element
-        chosen = sorted(list(itertools.chain.from_iterable(chosen)), reverse=True)
-        for i in chosen:
-            del m.ff.parind[rictype][i]
-            del m.ff.ric_type[rictype][i]
-        is_unassigned, unassigned, idx_ua = check_unassigned()
+        menu_drop(a)
     elif choice == "Fixup_RICs":
-        setup_fix(m, root_name)
-        choices = [ric for ric in ["bnd", "ang", "dih", "oop", "cha", "vdw"] if unassigned[ric] != []]
-        choices = ["MOF-FF"] + choices
-        rictype = ptchooser("Select RIC type to fixup", choices, default="MOF-FF")[0]
-        if rictype == "MOF-FF":
-            fixup_unassigned_MOFFF(m, unassigned, idx_ua)
-        else:
-            # find out which pots are available for this ric in lammps_pots
-            lpts = lpots.rics[rictype]
-            potnames = [p for p in lpts if lpts[p].fit_type != None]
-            if len(potnames) == 0:
-                print (f" -- No fitting pots available for {rictype} in lammps_pots")
-                continue
-            print (f" -- Available fitting pots for {rictype}:")
-            print (", ".join(potnames))
-            pot = ptchooser("Select pot to use for fixup", potnames, default=None)[0]
-            fixup_unassigned_pot(m, unassigned[rictype], idx_ua[rictype], rictype, pot)        
-        is_unassigned, unassigned, idx_ua = check_unassigned()
+        menu_fixup(a)
     elif choice == "Change":
-        setup_fix(m, root_name)
-        choices = [ric for ric in ["bnd", "ang", "dih", "oop"]] # TODO think about how to change vdw and charge params ... need to be consistent
-        rictype = ptchooser("Select RIC type to change", choices, default="bnd")[0]
-        lpts = lpots.rics[rictype]
-        # select terms and find out if they have active cross terms .. to facilitate this we store all in a dict with lambda: None values to attach atributes
-        term_list = {}
-        for t in m.ff.par[rictype].keys():
-            prim_pot, remain = t.split("->")
-            aftypes, refsys = remain.split("|")
-            if not lpts[prim_pot].is_cross:
-                # this is not a cross term .. add it to the dict with the defaults
-                entry = lambda: None
-                entry.fullname = t
-                entry.refsys = refsys
-                entry.prim_pot = prim_pot
-                entry.has_cross = False
-                entry.cross = []
-                entry.idx = [] 
-                term_list[aftypes] = entry
-                # find were it occurs and if it has a cross term (all occurences should have the cross term)
-                for i, pi in enumerate(m.ff.parind[rictype]):
-                    if t in pi:
-                        entry.idx.append(i) # store the index of the ric
-                        if len(pi) > 1:
-                            # this is a cross term
-                            assert pi[0] == t, f" -- ERROR: Non-cross term {t} should be the first in parind {pi} for {rictype}"
-                            entry.has_cross = True
-                            for p in pi[1:]:
-                                cross = p.split("->")[0]
-                                assert cross in lpts[prim_pot].is_cross_parent, f" -- ERROR: Cross term {cross} not in cross terms of {prim_pot} for {rictype}"
-                                if cross not in entry.cross:
-                                    # add the cross term to the entry
-                                    entry.cross.append(cross)
-        if len(term_list) > 0:
-            choices = [(t, f"{term_list[t].refsys:20s} {t:60s} --> {term_list[t].prim_pot} / {term_list[t].cross}") for t in term_list]
-            change_term = radiolist_dialog(title="Change potential", text="Select term to change potential", values=choices).run()
-            if change_term != None:
-                print (f" -- Selected term {change_term} to change potential")
-                # allowed are all entries in pot_list which are not cross terms .. but cross terms can be added
-                choices = []
-                for p in lpts:
-                    if lpts[p].is_cross == False:
-                        choices.append(p)
-                        if lpts[p].is_cross_parent != False:
-                            for cp in subslices(lpts[p].is_cross_parent):
-                                choices.append(f"{p} / {','.join(cp)}")
-                new_pot = ptchooser("Select new potential", choices, default=choices[0])
-                print (f" -- Changing term {change_term} to {new_pot[0]} and setting up fit section")
-                if "/" in new_pot:
-                    # this is a cross term .. we need to split it into the potential and the cross terms
-                    cross_terms = new_pot[2:]
-                    new_pot = new_pot[0] 
-                    print (f" -- Cross terms to be added: {cross_terms}")
-                else:
-                    new_pot = new_pot[0]
-                    cross_terms = []
-                new_term = f"{new_pot}->{change_term}|{m.ff.refsysname}"
-                # now we need to change the potential in the par dictionary and set the fit section
-                # TODO check if the prim_pot remains the same  ... in this case we need to ask if we want to keep params or not 
-                # TODO maybe variables should match the parents ??? how to do this??
-                if new_pot == term_list[change_term].prim_pot:
-                    print (f" -- NOTE: New potential {new_pot} is the same as the old one {term_list[change_term].prim_pot}")
-                    response = ptchooser(" -- Do you want to keep parameters for the new potential?", ["Yes", "No"], default="Yes")[0]
-                    if response == "No":
-                        params = generate_params(rictype, new_pot, new_term, pvn_count=None)
-                    else:
-                        params = m.ff.par[rictype][term_list[change_term].fullname][1] # keep the old params
-                else:
-                    params = generate_params(rictype, new_pot, new_term, pvn_count=None)
-                # del m.ff.par[rictype][term_list[change_term].fullname] # delete the old term
-                del_params(m, rictype, term_list[change_term].prim_pot, term_list[change_term].fullname) # delete the old term
-                m.ff.par[rictype][new_term] = (new_pot, params) # add the new term
-                if term_list[change_term].has_cross:
-                    # we need to delete also the cross terms for this term we have
-                    for ct in term_list[change_term].cross:
-                        # del m.ff.par[rictype][f"{ct}->{change_term}|{term_list[change_term].refsys}"]
-                        del_params(m, rictype, ct, f"{ct}->{change_term}|{term_list[change_term].refsys}")
-                if len(cross_terms) > 0:
-                    # new cross terms are requested
-                    new_cross_terms = [f"{ct}->{change_term}|{m.ff.refsysname}" for ct in cross_terms]
-                    for ct in new_cross_terms:
-                        params = generate_params(rictype, ct.split("->")[0], ct, pvn_count=None)
-                        m.ff.par[rictype][ct] = (ct.split("->")[0], params) # add the cross term
-                # now we need to set the parind for all rics with this term
-                for i in term_list[change_term].idx:
-                    if len(cross_terms) > 0:
-                        m.ff.parind[rictype][i] = [new_term] + new_cross_terms
-                    else:
-                        m.ff.parind[rictype][i] = [new_term]
-        is_unassigned, unassigned, idx_ua = check_unassigned()
+        menu_change(a)
     else:
-        raise ValueError(f"Unknown choice {choice} in assign_FF script")
+        print(f" -- Unknown choice {choice}")
+    is_unassigned = print_unassigned(a)
 
 if args.topoqeq:
-    # TODO currently a fixed topoqeq fit split2to1 is used: in the future we need to make sure that
-    #      all refsys are fitted with the same topoqeq fit and choose a proper one
-    tqf_name = "split2to1" # this is the default name for the topoqeq fit
-    tqf = mfpapi.get_topoqeq_fits()
-    tqf_id = tqf[tqf_name]["id"]
-    at = list(set(m.atypes))
-    topoqeq_par = mfpapi.get_topoqeq_par(tqf_id, at)
-    # now we need to set the topoqeq parameters in the ff addon
-    m.ff.topoqeq_par = {"fit": tqf_name, "par": topoqeq_par}
+    a.add_topoqeq()
 
 # print ("DEBUG DEBUG")
 # print ("Active variables in the FF par:")
 # m.ff.par.variables.report()
 
-self_ff = " ".join(sel_ff)
-print (f"-- Setting {self_ff} as FF for the system")
-print ("-- Writing FF to file ric/par")
+print(f"-- Setting {' '.join(a.ffs)} as FF for the system")
+print("-- Writing FF to file ric/par")
 ff_fname = ptchooser("Write FF to file", [root_name], default=root_name)[0]
-m.ff.par.FF = sel_ff
-m.ff.write(ff_fname)
+a.write(ff_fname)
 
-print ("\nWe are done!")
-print ("\n\n\nTimer reports")
+print("\nWe are done!")
+print("\n\n\nTimer reports")
 m.fragments.report()
 m.ff.report()
 tm.report()
-
-

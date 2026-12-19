@@ -152,6 +152,15 @@ struct mfpx_file{
     int* conn_to;
     int nbonds;
     int charge;
+    int version;
+    int has_colnames;
+    int col_elem;
+    int col_xyz;
+    int col_atype;
+    int col_resname;
+    int col_resid;
+    int col_conn;
+    int col_charge;
 };
 /*  ********** DESCRIPTION ********** 
 * file_id holds the reference to the open file
@@ -305,6 +314,57 @@ int parse_header_line(struct mfpx_file* file, const char *line){
         #endif
         file->charge=1;
     }
+    // RS 2026 new mfpx format (version 2.0): version keyword
+    s = strstr(line,"# version");
+    if (s != NULL){
+        float ver=0.0;
+        sscanf(line,"%*s %*s %f",&ver);
+        file->version=(int) ver;
+        #ifdef DEBUG
+            printf("version %i detected ... \n", file->version); fflush(stdout);
+        #endif
+    }
+    // RS 2026 new mfpx format: colnames header defines the column layout.
+    // "coordinates" spans 3 physical columns, "connectivities" spans the rest,
+    // every other column is a single field. Unknown columns (e.g. atom_ids,
+    // molecule_ids) are counted but otherwise ignored by the plugin.
+    s = strstr(line,"# colnames");
+    if (s != NULL){
+        file->has_colnames=1;
+        char *lcopy = copy(line);
+        char *save;
+        char *tok = strtok_r(lcopy," \t\n",&save); // "#"
+        tok = strtok_r(NULL," \t\n",&save);        // "colnames"
+        tok = strtok_r(NULL," \t\n",&save);        // first column name
+        int pcol = 0;
+        while (tok != NULL){
+            if (strcmp(tok,"elements") == 0){
+                file->col_elem = pcol; pcol += 1;
+            } else if (strcmp(tok,"coordinates") == 0){
+                file->col_xyz = pcol; pcol += 3;
+            } else if (strcmp(tok,"atom_types") == 0){
+                file->col_atype = pcol; pcol += 1;
+            } else if (strcmp(tok,"fragment_names") == 0){
+                file->col_resname = pcol; pcol += 1;
+            } else if (strcmp(tok,"fragment_ids") == 0){
+                file->col_resid = pcol; pcol += 1;
+            } else if (strcmp(tok,"connectivities") == 0){
+                file->col_conn = pcol; pcol += 1;
+            } else if (strcmp(tok,"charges") == 0 || strcmp(tok,"charge") == 0){
+                file->col_charge = pcol; file->charge = 1; pcol += 1;
+            } else {
+                pcol += 1;
+            }
+            tok = strtok_r(NULL," \t\n",&save);
+        }
+        free(lcopy);
+        #ifdef DEBUG
+            printf("colnames: elem=%i xyz=%i atype=%i resname=%i resid=%i conn=%i charge=%i\n",
+                file->col_elem,file->col_xyz,file->col_atype,
+                file->col_resname,file->col_resid,file->col_conn,file->col_charge);
+            fflush(stdout);
+        #endif
+    }
     return 0;
 }
 
@@ -318,6 +378,16 @@ int mfpx_get_natoms(struct mfpx_file* file, int* natoms){
     int done = 0;
     file->is_periodic=0;
     file->charge=0;
+    file->mfpxtype=0;
+    file->version=1;
+    file->has_colnames=0;
+    file->col_elem=-1;
+    file->col_xyz=-1;
+    file->col_atype=-1;
+    file->col_resname=-1;
+    file->col_resid=-1;
+    file->col_conn=-1;
+    file->col_charge=-1;
     while (done == 0) {
         read = getline(&line, &len, file->file_id);
         if (read == -1){ //terminate if line could not be red
@@ -336,6 +406,31 @@ int mfpx_get_natoms(struct mfpx_file* file, int* natoms){
             natoms_tmp =  atoi(line);
             *natoms = natoms_tmp;
             file->natoms = natoms_tmp;
+        }
+    }
+    // Legacy format (no colnames): columns are at fixed positions.
+    // idx elem x y z [charge] atype [resname resid] conn...
+    if (file->has_colnames == 0){
+        int coff = file->charge ? 1 : 0;
+        file->col_elem   = 1;
+        file->col_xyz    = 2;
+        file->col_charge = file->charge ? 5 : -1;
+        file->col_atype  = 5 + coff;
+        if (file->mfpxtype == 0){
+            // xyz: resname, resid and a plain connectivity list
+            file->col_resname = 6 + coff;
+            file->col_resid   = 7 + coff;
+            file->col_conn    = 8 + coff;
+        } else if (file->mfpxtype == 2){
+            // topo: connectivity (with pconn) right after the atom type
+            file->col_resname = -1;
+            file->col_resid   = -1;
+            file->col_conn    = file->col_atype + 1;
+        } else {
+            // bb: only elem, xyz and atype are read
+            file->col_resname = -1;
+            file->col_resid   = -1;
+            file->col_conn    = -1;
         }
     }
     file->body_parsed = 0;
@@ -364,7 +459,6 @@ int read_mfpx_structure(void *_file, int *optflags,molfile_atom_t *atoms) {
 	*optflags =  MOLFILE_ATOMICNUMBER | MOLFILE_CHARGE; 
 	struct mfpx_file* file=_file;
 	int natoms = file->natoms;
-    int coff = file->charge;
 
     file->xyz       = malloc(natoms*3*sizeof(float));
     file->conn_from = malloc(natoms*24*sizeof(int));
@@ -400,67 +494,50 @@ int read_mfpx_structure(void *_file, int *optflags,molfile_atom_t *atoms) {
         pch = strtok_r(line," ",&outer);
         j = 0;
         while (pch != NULL){
-            if (j == 1){
+            // The physical column layout is resolved during header parsing and
+            // stored as col_* indices. This works for both the legacy fixed
+            // layout and the colnames-defined layout of the new format.
+            if (j == file->col_elem){
                 // elem
                 strncpy(atom->name,pch,16*sizeof(char));
                 atom->atomicnumber = get_element_index(pch);
             }
-            if (j >= 2 && j <=4){
-                file->xyz[3*i+(j-2)] = atof(pch);
+            else if (file->col_xyz >= 0 && j >= file->col_xyz && j <= file->col_xyz+2){
+                file->xyz[3*i+(j-file->col_xyz)] = atof(pch);
             }
-            if (file->charge == 1){
-                if (j == 5){
-                    atom->charge = atof(pch);
-                }
+            else if (file->col_charge >= 0 && j == file->col_charge){
+                atom->charge = atof(pch);
             }
-            if (j == (5+coff)){
+            else if (j == file->col_atype){
                 strncpy(atom->type,pch,16*sizeof(char));
-                //printf("%f %f %f", xyz[3*i],xyz[3*i+1],xyz[3*i+2]);
             }
-            if (file->mfpxtype == 0){           
-                if (j == (6+coff)){
-                    strncpy(atom->resname,pch,8*sizeof(char));
-                }
-                if (j == (7+coff)){
-                    atom->resid=atoi(pch);
-                }
-                if (j > (7+coff)){
-                    // this is a conn entry!
-                    jidx = atoi(pch);
-                    // we have to prevent double counting here! 
-                    // add a bond to the ctab only if the current atom idx is smaller than the bonded atom idx
-                    if (i < jidx){
-                        file->conn_from[file->nbonds]=i+1;
-                        file->conn_to[file->nbonds]=jidx;
-                        file->nbonds++;
-                        #ifdef DEBUG
-                            printf("bond %i %i \n", file->conn_from[file->nbonds-1],file->conn_to[file->nbonds-1]);
-                            fflush(stdout);
-                        #endif
-                    }
+            else if (file->col_resname >= 0 && j == file->col_resname){
+                strncpy(atom->resname,pch,8*sizeof(char));
+            }
+            else if (file->col_resid >= 0 && j == file->col_resid){
+                atom->resid=atoi(pch);
+            }
+            else if (file->col_conn >= 0 && j >= file->col_conn){
+                // this is a conn entry! split by slash to drop the pconn info
+                // that topo files carry (idx/pconn); plain integers are
+                // unaffected by the split.
+                pch_inner = strtok_r(pch,"/",&inner);
+                jidx = atoi(pch_inner);
+                // we have to prevent double counting here!
+                // add a bond to the ctab only if the current atom idx is smaller than the bonded atom idx
+                if (i < jidx){
+                    file->conn_from[file->nbonds]=i+1;
+                    file->conn_to[file->nbonds]=jidx;
+                    file->nbonds++;
+                    #ifdef DEBUG
+                        printf("bond %i %i \n", file->conn_from[file->nbonds-1],file->conn_to[file->nbonds-1]);
+                        fflush(stdout);
+                    #endif
                 }
             }
-            if (file->mfpxtype == 2){
-                if (j > 5){
-                    // this is a conn entry! we have to split by slash and remove the pconn info
-                    pch_inner = strtok_r(pch,"/",&inner);
-                    jidx = atoi(pch_inner);
-                    // we have to prevent double counting here! 
-                    // add a bond to the ctab only if the current atom idx is smaller than the bonded atom idx
-                    if (i < jidx){
-                        file->conn_from[file->nbonds]=i+1;
-                        file->conn_to[file->nbonds]=jidx;
-                        file->nbonds++;
-                        #ifdef DEBUG
-                            printf("bond %i %i \n", file->conn_from[file->nbonds-1],file->conn_to[file->nbonds-1]);
-                            fflush(stdout);
-                        #endif
-                    }
-                }
-            }   
             //pch = strtok (NULL, " ");
             pch = strtok_r (NULL, " ",&outer);
-            j = j+1; 
+            j = j+1;
         }
     }
     file->conn_from =(int*) realloc(file->conn_from, (file->nbonds) * sizeof(int));
@@ -544,7 +621,7 @@ VMDPLUGIN_API int VMDPLUGIN_init() {
 	plugin.prettyname = "MOFplus Structure File Format";
 	plugin.author = "Julian Keupp";
 	plugin.majorv = 1;
-	plugin.minorv = 1;
+	plugin.minorv = 2;
 	plugin.is_reentrant = VMDPLUGIN_THREADSAFE;
 	plugin.filename_extension = "mfpx";
 	plugin.open_file_read = open_mfpx_read; 

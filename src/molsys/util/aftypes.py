@@ -17,7 +17,7 @@ RS 2025 added feature:
     c3_c2x1 (unspecified) with x as a placeholder for the unspecified neigbor element
     limitation: only one of the two aftype is allowed to have an unspecified element (typically this is the DB entry, whereas the real molecule has a full aftype)
 
-    aftypes can be annotated with a % sign like c3_c3%b indicating the bridge carbon in naphtalene as an example 
+    aftypes can be annotated with a % sign like c3_c3%b indicating the bridge carbon in naphtalene as an example
 
     New: for afdict we need a hierarchy of reduced keys because if a complete match is not found, we need
     to check first if an unspecified entry is there, then we check for a truncated and then for a pure match.
@@ -30,9 +30,9 @@ RS 2025 added feature:
     Note:
         af1 = aftype("c3_c2h1", "ph") af2 = aftype("c3", "ph")
         af1 == af2 gives True
-        af1 is af2 gives False becasue the hash is different (need special dict to make that work) 
+        af1 is af2 gives False becasue the hash is different (need special dict to make that work)
 
-                         
+
     aftuple:
         is a tuple of aftypes including the ric type. aftuples can be compared (__eq__) according to truncated and wildcarded
         aftuples (see above)
@@ -41,24 +41,25 @@ RS 2025 added feature:
         However, with permutations() aftuples have a method to return all possible permutations of the aftuple
 
     afdict:
-        is a dict for aftuples. It additionally uses a list of permuted keys to lookup values. If a key is not found in the dict 
+        is a dict for aftuples. It additionally uses a list of permuted keys to lookup values. If a key is not found in the dict
         and is incomplete (truncated or wildcarded aftypes) it will be
         checked against the list of keys. If it is found there the corresponding value will be returned. This is useful
-        for truncated and wildcarded aftypes. 
+        for truncated and wildcarded aftypes.
 
     TODO: remove DEBUG print statements (currently commented out) if this stabilizes
-         
+
 """
 
 # generates the missing rich comparison methods
 from functools import total_ordering
-import itertools    
+import itertools
+
 # import regular expressions module
 import re
 
+
 @total_ordering
 class aftype(object):
-
     def __init__(self, atype, fragtype):
         self.is_aftype = True
         self.atype = atype
@@ -80,7 +81,7 @@ class aftype(object):
         self._annotated = False
         if "%" in at:
             self._annotated = True
-            at, self._annotation = at.split("%")   
+            at, self._annotation = at.split("%")
         # if this is a wildcard type we are done
         if at == "*":
             assert not self._annotated
@@ -97,11 +98,11 @@ class aftype(object):
             else:
                 self._truncated = True
                 self._atype_trunc = at
-                self._atype_pure = at[0:m.start()]
+                self._atype_pure = at[0 : m.start()]
         else:
             # regular full (or unspecified) atype
             at, neighb = at.split("_")
-            coord = int(at[-1])          
+            coord = int(at[-1])
             m = re.findall("[1-9]", neighb)
             mi = [int(x) for x in m]
             assert sum(mi) == coord
@@ -129,11 +130,11 @@ class aftype(object):
 
     def __repr__(self):
         return "%s@%s" % (self._atype, self._fragtype)
-  
+
     def __eq__(self, other):
         """aftype comparison
 
-        RS 2024 revised comparison without "level" 
+        RS 2024 revised comparison without "level"
         we need to choose if aftypes are equal based on the level we have
 
         Args:
@@ -148,25 +149,27 @@ class aftype(object):
             # one or both are *
             ft_equal = True
         else:
-            ft_equal = (self._fragtype == other._fragtype)
+            ft_equal = self._fragtype == other._fragtype
         # compare atypes .. if one is * they always match
         if self._wild_at or other._wild_at:
             at_equal = True
         else:
             # if one (or both) are pure elements we compare on this level
             if self._pure or other._pure:
-                at_equal = (self._atype_pure == other._atype_pure)
+                at_equal = self._atype_pure == other._atype_pure
             else:
                 # if one (or both) are truncated we compare on this level
                 if self._truncated or other._truncated:
-                    at_equal = (self._atype_trunc == other._atype_trunc)
+                    at_equal = self._atype_trunc == other._atype_trunc
                 else:
                     if self._unspecified or other._unspecified:
                         if self._unspecified and other._unspecified:
-                            at_equal = (self._atype == other._atype) # if both contain unspecified elemts compare the full atype
+                            at_equal = (
+                                self._atype == other._atype
+                            )  # if both contain unspecified elemts compare the full atype
                         else:
                             # this is the most complex situation. we need to compare the truncated part and then check the elements
-                            at_equal = (self._atype_trunc == other._atype_trunc)
+                            at_equal = self._atype_trunc == other._atype_trunc
                             # now we know that the coord number is equal .. just check if the specified elements match
                             if self._unspecified:
                                 us_at, s_at = self._atype, other._atype
@@ -175,14 +178,19 @@ class aftype(object):
                             us_at = us_at.split("_")[1]
                             s_at = s_at.split("_")[1]
                             pat = re.compile("[1-9]")
-                            us_at = {k : int(v) for (k, v) in zip(pat.split(us_at)[:-1], pat.findall(us_at))}
-                            s_at = {k : int(v) for (k, v) in zip(pat.split(s_at)[:-1], pat.findall(s_at))}
-                            nx = us_at.pop("x")                      
-                            for k in us_at.keys():                            
+                            us_at = {
+                                k: int(v)
+                                for (k, v) in zip(pat.split(us_at)[:-1], pat.findall(us_at))
+                            }
+                            s_at = {
+                                k: int(v) for (k, v) in zip(pat.split(s_at)[:-1], pat.findall(s_at))
+                            }
+                            nx = us_at.pop("x")
+                            for k in us_at.keys():
                                 if k not in s_at:
                                     # all elements in us_at must be in s_at
                                     at_equal = False
-                                    continue    
+                                    continue
                                 if us_at[k] != s_at[k]:
                                     # if the coord number is different we can check if it can be compensated by the unspecified element
                                     diff = s_at[k] - us_at[k]
@@ -192,25 +200,29 @@ class aftype(object):
                                         at_equal = False
                     else:
                         # both are full atypes NOTE: this includes any annotation
-                        at_equal = (self._atype == other._atype)
+                        at_equal = self._atype == other._atype
         # the two are equal if both atypes and frags are equal
         return ft_equal and at_equal
 
     def __lt__(self, other):
         assert type(other) is aftype
-        return ("%s@%s" % (self._atype, self._fragtype)) < ("%s@%s" % (other._atype, other._fragtype))
+        return ("%s@%s" % (self._atype, self._fragtype)) < (
+            "%s@%s" % (other._atype, other._fragtype)
+        )
 
     def __gt__(self, other):
         assert type(other) is aftype
-        return ("%s@%s" % (self._atype, self._fragtype)) > ("%s@%s" % (other._atype, other._fragtype))
+        return ("%s@%s" % (self._atype, self._fragtype)) > (
+            "%s@%s" % (other._atype, other._fragtype)
+        )
 
     def __hash__(self):
         return hash("%s@%s" % (self._atype, self._fragtype))
 
-class aftuple():
 
+class aftuple:
     """special tuple for aftypes
-    
+
     tuple to store aftypes including ric type to properly sort them
     it also knows if all aftypes are complete
 
@@ -227,10 +239,10 @@ class aftuple():
             assert type(a) is aftype
         self.t = t
         return
-    
+
     def permutations(self):
         """return all permutations of the aftuple
-        
+
         Note: we need to permute the aftuple if it is not complete
         """
         if self.all_complete:
@@ -246,24 +258,27 @@ class aftuple():
                 perms.append(aftuple([self.t[3], self.t[2], self.t[1], self.t[0]], ric="dih"))
             elif self._ric == "oop":
                 centa = self.t[0]
-                perms += [aftuple([centa] + list(bcd), ric="oop") for bcd in list(itertools.permutations(self.t[1:]))[1:]]   
+                perms += [
+                    aftuple([centa] + list(bcd), ric="oop")
+                    for bcd in list(itertools.permutations(self.t[1:]))[1:]
+                ]
             return perms
 
     @property
     def ric(self):
         return self._ric
-    
+
     @property
     def all_complete(self):
         for a in self.t:
-            if (a._pure or a._truncated or a._wild_at or a._wild_ft or a._unspecified):
+            if a._pure or a._truncated or a._wild_at or a._wild_ft or a._unspecified:
                 return False
         return True
-    
+
     def has_red_level(self, l):
         if l == "wild":
             for a in self.t:
-                if (a._wild_at or a._wild_ft):
+                if a._wild_at or a._wild_ft:
                     return True
             return False
         elif l == "pure":
@@ -283,7 +298,7 @@ class aftuple():
             return False
         else:
             raise ValueError("unknown level")
-            
+
     # check this post ... https://stackoverflow.com/questions/1436703/what-is-the-difference-between-str-and-repr
     # RS (2024) I will implement both __repr__ and __str__ for aftuple
     # repr will get the ric prepended (depending on the context this info is redundant)
@@ -291,7 +306,7 @@ class aftuple():
     def __repr__(self):
         ats = ",".join(f"{a}" for a in self.t)
         return f"{self._ric}({ats})"
-    
+
     def __str__(self):
         ats = ",".join(f"{a}" for a in self.t)
         return f"({ats})"
@@ -304,28 +319,28 @@ class aftuple():
             if not a == b:
                 return False
         return True
-    
+
     def __hash__(self):
         return hash(str(self))
-    
+
     def __iter__(self):
         """return an iterator over the aftypes in the tuple"""
         return iter(self.t)
-    
+
     def __len__(self):
         """return the number of aftypes in the tuple"""
         return len(self.t)
 
-class afdict(dict):
 
+class afdict(dict):
     """special dict for aftypes
 
-    this dict uses a list of the keys to lookup values, first a match on the hash basis is used but if the 
+    this dict uses a list of the keys to lookup values, first a match on the hash basis is used but if the
     key is found in the list it will also be pulled from the dict
 
     Note: we want to match also truncated and wildcarded aftypes in this dict, which works by using a list from the keys
           here the __eq__ method of the aftype class is used to compare the keys
-          Status flags will be used to keep track if a truncated name was used or if the order of the types has been 
+          Status flags will be used to keep track if a truncated name was used or if the order of the types has been
           inverted
 
     Problem: for the scrambling of the order we need to know what type of ric we are working on
@@ -350,15 +365,15 @@ class afdict(dict):
         # status switches
         self.retrieve_mode = False
         self.found_full = True  # this will be set to False for a truncated/wildcarded match (until the next __getitem__ call)
-        self.reversed = False   # this will be set to True if the order of the aftuple was reverted (until the next __getitem__ call)
-        self.replaced_key = None # this will be set to the key that was replaced by a permutation (until the next __getitem__ call)
-        self.level = None # this will be set to the level of the key that was found (until the next __getitem__ call)
+        self.reversed = False  # this will be set to True if the order of the aftuple was reverted (until the next __getitem__ call)
+        self.replaced_key = None  # this will be set to the key that was replaced by a permutation (until the next __getitem__ call)
+        self.level = None  # this will be set to the level of the key that was found (until the next __getitem__ call)
         return
-    
+
     def set_retrieve_mode(self):
         self.retrieve_mode = True
-        return  
-    
+        return
+
     def unset_retrieve_mode(self):
         self.retrieve_mode = False
         return
@@ -376,7 +391,7 @@ class afdict(dict):
                     sanity = True
                     break
             assert sanity
-            klist = self._keylist[l]                
+            klist = self._keylist[l]
             # we need to add permutations of the aftuple to the keylist
             if k not in klist:
                 for pk in k.permutations():
@@ -386,9 +401,9 @@ class afdict(dict):
 
     def __getitem__(self, k):
         # only for DEBUG .. remove again
-        # print (f"DEBUG afdict searching for {k} : what we have is {list(super().keys())}") 
+        # print (f"DEBUG afdict searching for {k} : what we have is {list(super().keys())}")
         self.found_full = True  # this will be set to False for a truncated/wildcarded match (until the next __getitem__ call)
-        self.reversed = False   # this will be set to True if the order of the aftuple was reverted (until the next __getitem__ call)
+        self.reversed = False  # this will be set to True if the order of the aftuple was reverted (until the next __getitem__ call)
         return super().__getitem__(k)
 
     def __missing__(self, k):
@@ -402,16 +417,18 @@ class afdict(dict):
                 # yes we have it but as a permutation
                 if k == kr:
                     if self._ric in ["ang", "dih"]:
-                        if hash(kr) != hash(klist[kr]): # Note: != does not work because how __eq__ is impl for aftuples (but this will always fail)
+                        if (
+                            hash(kr) != hash(klist[kr])
+                        ):  # Note: != does not work because how __eq__ is impl for aftuples (but this will always fail)
                             self.reversed = True
                     # print (f"DEBUG found as permutation {kr} reversed={self.reversed}")
                     # print (f"DEBUG afdict replace {k} with {klist[kr]} on level {l}")
                     self.replaced_key = klist[kr]
-                    self.level = l                
+                    self.level = l
                     return super().__getitem__(klist[kr])
         else:
             raise KeyError
-        
+
     def __contains__(self, k):
         # print (f"DEBUG in afdict contains")
         if k in self.keys():
@@ -424,10 +441,10 @@ class afdict(dict):
                 # print (f"DEBUG searching for {k} in {list(klist.keys())} on level {l}")
                 if k in list(klist.keys()):
                     # print ("DEBUG .. found in keylist")
-                    return True 
+                    return True
             return False
         else:
-            return False        
+            return False
 
 
 def aftype_sort(afl, ic):
@@ -439,12 +456,14 @@ def aftype_sort(afl, ic):
     if ic == "bnd":
         afl.sort()
     elif ic == "ang":
-        if afl[0] > afl[2]: afl.reverse()
+        if afl[0] > afl[2]:
+            afl.reverse()
     elif ic == "dih":
         if afl[1] > afl[2]:
             afl.reverse()
         elif afl[1] == afl[2]:
-            if afl[0] > afl[3]: afl.reverse()
+            if afl[0] > afl[3]:
+                afl.reverse()
     elif ic == "oop":
         plane = afl[1:]
         plane.sort()
@@ -452,4 +471,3 @@ def aftype_sort(afl, ic):
     elif ic == "vdwpr":
         return aftype_sort(afl, "bnd")
     return afl
-

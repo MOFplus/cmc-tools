@@ -14,14 +14,14 @@ import molsys.mol as mol
 
 
 fi = sys.argv[1]
-fi_type = fi.split('.')[-1]
-fo = fi #.split('.')[0]+'_'+sys.argv[2]+'.mfpx'
+fi_type = fi.split(".")[-1]
+fo = fi  # .split('.')[0]+'_'+sys.argv[2]+'.mfpx'
 fo_type = fi_type
 
 
 m = mol()
-m.read(fi, ftype = fi_type)
-m.wrap_in_box()
+m.read(fi, ftype=fi_type)
+m.apply_pbc()
 
 
-m.write(fo, ftype = fo_type)
+m.write(fo, ftype=fo_type)

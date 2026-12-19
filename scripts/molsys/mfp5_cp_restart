@@ -28,4 +28,3 @@ srcf.copy(sstage["restart"], tstage, "restart")
 
 srcf.close()
 trgf.close()
-

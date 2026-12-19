@@ -1,10 +1,10 @@
 """
-    
-                chargeinteractions
 
-    BFJ 2023 : implementation of interaction energies of various charge distributions
+            chargeinteractions
 
-    used in chargemodels.py in classes that do not make use of the inter module
+BFJ 2023 : implementation of interaction energies of various charge distributions
+
+used in chargemodels.py in classes that do not make use of the inter module
 
 """
 
@@ -19,7 +19,7 @@ R4PIE0 = 332.06371083674475
 PI = np.pi
 SQPI = np.sqrt(PI)
 SQ2 = np.sqrt(2.0)
-# expansion coefficients for slater_taylor 
+# expansion coefficients for slater_taylor
 C01 = 0.0208333333333333
 C02 = 0.1875
 C03 = 0.6875
@@ -89,7 +89,9 @@ def calc_Jij_slater(sig_i, sig_j, r):
     id_o12 = delta[id_taylor] != 0.0
     id_o12_full = id_taylor.copy()
     id_o12_full[np.where(id_taylor == True)] = id_o12
-    etmp[id_o12_full] += calc_Jij_slater_taylor_o12(sig_i[id_o12_full], delta[id_o12_full], ra[id_o12], ra2[id_o12], ra3[id_o12])
+    etmp[id_o12_full] += calc_Jij_slater_taylor_o12(
+        sig_i[id_o12_full], delta[id_o12_full], ra[id_o12], ra2[id_o12], ra3[id_o12]
+    )
     return R4PIE0 * etmp
 
 
@@ -104,11 +106,15 @@ def calc_Jij_slater_wolf(sig_i, sig_j, r, cutoff):
     id_o12 = delta[id_taylor] != 0.0
     id_o12_full = id_taylor.copy()
     id_o12_full[np.where(id_taylor == True)] = id_o12
-    etmp[id_o12_full] += calc_Jij_slater_taylor_o12(sig_i[id_o12_full], delta[id_o12_full], ra[id_o12], ra2[id_o12], ra3[id_o12])
+    etmp[id_o12_full] += calc_Jij_slater_taylor_o12(
+        sig_i[id_o12_full], delta[id_o12_full], ra[id_o12], ra2[id_o12], ra3[id_o12]
+    )
     etmp[id_exact] -= calc_Jij_slater_exact(sig_i[id_exact], sig_j[id_exact], cutoff)
     t0, ra, ra2, ra3 = calc_Jij_slater_taylor_zero(sig_i[id_taylor], cutoff)
     etmp[id_taylor] -= t0
-    etmp[id_o12_full] -= calc_Jij_slater_taylor_o12(sig_i[id_o12_full], delta[id_o12_full], ra[id_o12], ra2[id_o12], ra3[id_o12])
+    etmp[id_o12_full] -= calc_Jij_slater_taylor_o12(
+        sig_i[id_o12_full], delta[id_o12_full], ra[id_o12], ra2[id_o12], ra3[id_o12]
+    )
     return R4PIE0 * etmp
 
 
@@ -125,10 +131,18 @@ def calc_Jij_slater_dsf(sig_i, sig_j, r, cutoff):
     id_o12_full[np.where(id_taylor == True)] = id_o12
     etmp[id_exact] += calc_Jij_slater_exact_efficient(sig_i[id_exact], sig_j[id_exact], r[id_exact])
     etmp[id_exact] -= calc_Jij_slater_exact_efficient(sig_i[id_exact], sig_j[id_exact], cutoff)
-    etmp[id_exact] -= (r[id_exact] - cutoff) * force_Jij_slater_exact_efficient(sig_i[id_exact], sig_j[id_exact], cutoff)
-    etmp[id_taylor] += calc_Jij_slater_taylor_efficient(sig_i[id_taylor], sig_j[id_taylor], r[id_taylor], delta[id_taylor], id_o12)
-    etmp[id_taylor] -= calc_Jij_slater_taylor_efficient(sig_i[id_taylor], sig_j[id_taylor], cutoff, delta[id_taylor], id_o12)
-    etmp[id_taylor] -= (r[id_taylor] - cutoff) * force_Jij_slater_taylor_efficient(sig_i[id_taylor], sig_j[id_taylor], cutoff, delta[id_taylor], id_o12)
+    etmp[id_exact] -= (r[id_exact] - cutoff) * force_Jij_slater_exact_efficient(
+        sig_i[id_exact], sig_j[id_exact], cutoff
+    )
+    etmp[id_taylor] += calc_Jij_slater_taylor_efficient(
+        sig_i[id_taylor], sig_j[id_taylor], r[id_taylor], delta[id_taylor], id_o12
+    )
+    etmp[id_taylor] -= calc_Jij_slater_taylor_efficient(
+        sig_i[id_taylor], sig_j[id_taylor], cutoff, delta[id_taylor], id_o12
+    )
+    etmp[id_taylor] -= (r[id_taylor] - cutoff) * force_Jij_slater_taylor_efficient(
+        sig_i[id_taylor], sig_j[id_taylor], cutoff, delta[id_taylor], id_o12
+    )
     return R4PIE0 * etmp
 
 
@@ -164,7 +178,7 @@ def calc_Jij_slater_taylor_o12(sig_i, delta, ra, ra2, ra3):
     era = np.exp(-ra)
     ra4 = ra2 * ra2
     t1 = -(C11 * ra3 + C12 * ra2 + C13 * ra + C14) * era / a2
-    t2 = -(- C21 * ra4 - C22 * ra3 + C23 * ra2 + C24 * ra + C25) * era / a3
+    t2 = -(-C21 * ra4 - C22 * ra3 + C23 * ra2 + C24 * ra + C25) * era / a3
     return t1 * delta + t2 * delta2
 
 
@@ -177,35 +191,37 @@ def calc_Jij_slater_sparse(sig_i, sig_j, r):
     data = []
     i, j = r.nonzero()
     delta = sig_j - sig_i
-    id_exact = (abs(delta)[i,j] >= 0.001)
+    id_exact = abs(delta)[i, j] >= 0.001
     n_exact = np.count_nonzero(id_exact)
     if n_exact > 0:
         i_exact = i[id_exact]
         j_exact = j[id_exact]
-        etmp_exact = calc_Jij_slater_exact_efficient(sig_i[i_exact, j_exact],
-                                                     sig_j[i_exact, j_exact],
-                                                         r[i_exact, j_exact])
+        etmp_exact = calc_Jij_slater_exact_efficient(
+            sig_i[i_exact, j_exact], sig_j[i_exact, j_exact], r[i_exact, j_exact]
+        )
         etmp_exact *= R4PIE0
-        rows.append(i_exact) 
-        cols.append(j_exact) 
+        rows.append(i_exact)
+        cols.append(j_exact)
         data.append(etmp_exact)
     if n_exact < i.size:
         i_taylor = np.delete(i, id_exact)
         j_taylor = np.delete(j, id_exact)
-        id_o12 = (delta[i_taylor, j_taylor] != 0.0)
-        etmp_taylor = calc_Jij_slater_taylor_efficient(sig_i[i_taylor, j_taylor],
-                                                       sig_j[i_taylor, j_taylor],
-                                                           r[i_taylor, j_taylor],
-                                                       delta[i_taylor, j_taylor],
-                                                                          id_o12)
+        id_o12 = delta[i_taylor, j_taylor] != 0.0
+        etmp_taylor = calc_Jij_slater_taylor_efficient(
+            sig_i[i_taylor, j_taylor],
+            sig_j[i_taylor, j_taylor],
+            r[i_taylor, j_taylor],
+            delta[i_taylor, j_taylor],
+            id_o12,
+        )
         etmp_taylor *= R4PIE0
-        rows.append(i_taylor) 
-        cols.append(j_taylor) 
+        rows.append(i_taylor)
+        cols.append(j_taylor)
         data.append(etmp_taylor)
-    etmp = coo_array((np.concatenate(data + data), 
-                     (np.concatenate(rows + cols),
-                      np.concatenate(cols + rows))),
-                      shape=r.shape)
+    etmp = coo_array(
+        (np.concatenate(data + data), (np.concatenate(rows + cols), np.concatenate(cols + rows))),
+        shape=r.shape,
+    )
     return etmp
 
 
@@ -218,43 +234,47 @@ def calc_Jij_slater_wolf_sparse(sig_i, sig_j, r, cutoff):
     data = []
     i, j = r.nonzero()
     delta = sig_j - sig_i
-    id_exact = (abs(delta)[i,j] >= 0.001)
+    id_exact = abs(delta)[i, j] >= 0.001
     n_exact = np.count_nonzero(id_exact)
     if n_exact > 0:
         i_exact = i[id_exact]
         j_exact = j[id_exact]
-        etmp_exact = calc_Jij_slater_exact_efficient(sig_i[i_exact, j_exact],
-                                                     sig_j[i_exact, j_exact],
-                                                         r[i_exact, j_exact])
-        etmp_exact -= calc_Jij_slater_exact_efficient(sig_i[i_exact, j_exact],
-                                                      sig_j[i_exact, j_exact],
-                                                                       cutoff)
+        etmp_exact = calc_Jij_slater_exact_efficient(
+            sig_i[i_exact, j_exact], sig_j[i_exact, j_exact], r[i_exact, j_exact]
+        )
+        etmp_exact -= calc_Jij_slater_exact_efficient(
+            sig_i[i_exact, j_exact], sig_j[i_exact, j_exact], cutoff
+        )
         etmp_exact *= R4PIE0
-        rows.append(i_exact) 
-        cols.append(j_exact) 
+        rows.append(i_exact)
+        cols.append(j_exact)
         data.append(etmp_exact)
     if n_exact < i.size:
         i_taylor = np.delete(i, id_exact)
         j_taylor = np.delete(j, id_exact)
-        id_o12 = (delta[i_taylor, j_taylor] != 0.0)
-        etmp_taylor = calc_Jij_slater_taylor_efficient(sig_i[i_taylor, j_taylor],
-                                                       sig_j[i_taylor, j_taylor],
-                                                           r[i_taylor, j_taylor],
-                                                       delta[i_taylor, j_taylor],
-                                                                          id_o12)
-        etmp_taylor -= calc_Jij_slater_taylor_efficient(sig_i[i_taylor, j_taylor],
-                                                        sig_j[i_taylor, j_taylor],
-                                                                           cutoff,
-                                                        delta[i_taylor, j_taylor],
-                                                                           id_o12)
+        id_o12 = delta[i_taylor, j_taylor] != 0.0
+        etmp_taylor = calc_Jij_slater_taylor_efficient(
+            sig_i[i_taylor, j_taylor],
+            sig_j[i_taylor, j_taylor],
+            r[i_taylor, j_taylor],
+            delta[i_taylor, j_taylor],
+            id_o12,
+        )
+        etmp_taylor -= calc_Jij_slater_taylor_efficient(
+            sig_i[i_taylor, j_taylor],
+            sig_j[i_taylor, j_taylor],
+            cutoff,
+            delta[i_taylor, j_taylor],
+            id_o12,
+        )
         etmp_taylor *= R4PIE0
-        rows.append(i_taylor) 
-        cols.append(j_taylor) 
+        rows.append(i_taylor)
+        cols.append(j_taylor)
         data.append(etmp_taylor)
-    etmp = coo_array((np.concatenate(data + data), 
-                     (np.concatenate(rows + cols),
-                      np.concatenate(cols + rows))),
-                      shape=r.shape)
+    etmp = coo_array(
+        (np.concatenate(data + data), (np.concatenate(rows + cols), np.concatenate(cols + rows))),
+        shape=r.shape,
+    )
     return etmp
 
 
@@ -267,51 +287,57 @@ def calc_Jij_slater_dsf_sparse(sig_i, sig_j, r, cutoff):
     data = []
     i, j = r.nonzero()
     delta = sig_j - sig_i
-    id_exact = (abs(delta)[i,j] >= 0.001)
+    id_exact = abs(delta)[i, j] >= 0.001
     n_exact = np.count_nonzero(id_exact)
     if n_exact > 0:
         i_exact = i[id_exact]
         j_exact = j[id_exact]
-        etmp_exact = calc_Jij_slater_exact_efficient(sig_i[i_exact, j_exact],
-                                                     sig_j[i_exact, j_exact],
-                                                         r[i_exact, j_exact])
-        etmp_exact -= calc_Jij_slater_exact_efficient(sig_i[i_exact, j_exact],
-                                                      sig_j[i_exact, j_exact],
-                                                                       cutoff)
-        etmp_exact -= (r[i_exact, j_exact] - cutoff) * force_Jij_slater_exact_efficient(sig_i[i_exact, j_exact],
-                                                                                        sig_j[i_exact, j_exact],
-                                                                                                         cutoff)
+        etmp_exact = calc_Jij_slater_exact_efficient(
+            sig_i[i_exact, j_exact], sig_j[i_exact, j_exact], r[i_exact, j_exact]
+        )
+        etmp_exact -= calc_Jij_slater_exact_efficient(
+            sig_i[i_exact, j_exact], sig_j[i_exact, j_exact], cutoff
+        )
+        etmp_exact -= (r[i_exact, j_exact] - cutoff) * force_Jij_slater_exact_efficient(
+            sig_i[i_exact, j_exact], sig_j[i_exact, j_exact], cutoff
+        )
         etmp_exact *= R4PIE0
-        rows.append(i_exact) 
-        cols.append(j_exact) 
+        rows.append(i_exact)
+        cols.append(j_exact)
         data.append(etmp_exact)
     if n_exact < i.size:
         i_taylor = np.delete(i, id_exact)
         j_taylor = np.delete(j, id_exact)
-        id_o12 = (delta[i_taylor, j_taylor] != 0.0)
-        etmp_taylor = calc_Jij_slater_taylor_efficient(sig_i[i_taylor, j_taylor],
-                                                       sig_j[i_taylor, j_taylor],
-                                                           r[i_taylor, j_taylor],
-                                                       delta[i_taylor, j_taylor],
-                                                                          id_o12)
-        etmp_taylor -= calc_Jij_slater_taylor_efficient(sig_i[i_taylor, j_taylor],
-                                                        sig_j[i_taylor, j_taylor],
-                                                                           cutoff,
-                                                        delta[i_taylor, j_taylor],
-                                                                           id_o12)
-        etmp_taylor -= (r[i_taylor, j_taylor] - cutoff) * force_Jij_slater_taylor_efficient(sig_i[i_taylor, j_taylor],
-                                                                                            sig_j[i_taylor, j_taylor],
-                                                                                                               cutoff,
-                                                                                            delta[i_taylor, j_taylor],
-                                                                                                               id_o12)
+        id_o12 = delta[i_taylor, j_taylor] != 0.0
+        etmp_taylor = calc_Jij_slater_taylor_efficient(
+            sig_i[i_taylor, j_taylor],
+            sig_j[i_taylor, j_taylor],
+            r[i_taylor, j_taylor],
+            delta[i_taylor, j_taylor],
+            id_o12,
+        )
+        etmp_taylor -= calc_Jij_slater_taylor_efficient(
+            sig_i[i_taylor, j_taylor],
+            sig_j[i_taylor, j_taylor],
+            cutoff,
+            delta[i_taylor, j_taylor],
+            id_o12,
+        )
+        etmp_taylor -= (r[i_taylor, j_taylor] - cutoff) * force_Jij_slater_taylor_efficient(
+            sig_i[i_taylor, j_taylor],
+            sig_j[i_taylor, j_taylor],
+            cutoff,
+            delta[i_taylor, j_taylor],
+            id_o12,
+        )
         etmp_taylor *= R4PIE0
-        rows.append(i_taylor) 
-        cols.append(j_taylor) 
+        rows.append(i_taylor)
+        cols.append(j_taylor)
         data.append(etmp_taylor)
-    etmp = coo_array((np.concatenate(data + data), 
-                     (np.concatenate(rows + cols),
-                      np.concatenate(cols + rows))),
-                      shape=r.shape)
+    etmp = coo_array(
+        (np.concatenate(data + data), (np.concatenate(rows + cols), np.concatenate(cols + rows))),
+        shape=r.shape,
+    )
     return etmp
 
 
@@ -324,58 +350,66 @@ def calc_Jij_slater_hybrid_sparse(sig_i, sig_j, r, cutoff):
     data = []
     i, j = r.nonzero()
     delta = sig_j - sig_i
-    id_exact = (abs(delta)[i,j] >= 0.001)
+    id_exact = abs(delta)[i, j] >= 0.001
     n_exact = np.count_nonzero(id_exact)
     if n_exact > 0:
         i_exact = i[id_exact]
         j_exact = j[id_exact]
-        etmp_exact = calc_Jij_slater_exact_efficient(sig_i[i_exact, j_exact],
-                                                     sig_j[i_exact, j_exact],
-                                                         r[i_exact, j_exact])
-        etmp_exact -= calc_Jij_slater_exact_efficient(sig_i[i_exact, j_exact],
-                                                      sig_j[i_exact, j_exact],
-                                                                       cutoff)
-        etmp_exact -= (r[i_exact, j_exact] - cutoff) * force_Jij_slater_exact_efficient(sig_i[i_exact, j_exact],
-                                                                                        sig_j[i_exact, j_exact],
-                                                                                                         cutoff)
+        etmp_exact = calc_Jij_slater_exact_efficient(
+            sig_i[i_exact, j_exact], sig_j[i_exact, j_exact], r[i_exact, j_exact]
+        )
+        etmp_exact -= calc_Jij_slater_exact_efficient(
+            sig_i[i_exact, j_exact], sig_j[i_exact, j_exact], cutoff
+        )
+        etmp_exact -= (r[i_exact, j_exact] - cutoff) * force_Jij_slater_exact_efficient(
+            sig_i[i_exact, j_exact], sig_j[i_exact, j_exact], cutoff
+        )
         etmp_exact *= R4PIE0
-        rows.append(i_exact) 
-        cols.append(j_exact) 
+        rows.append(i_exact)
+        cols.append(j_exact)
         data.append(etmp_exact)
     if n_exact < i.size:
         i_taylor = np.delete(i, id_exact)
         j_taylor = np.delete(j, id_exact)
-        id_o12 = (delta[i_taylor, j_taylor] != 0.0)
-        etmp_taylor = calc_Jij_slater_taylor_efficient(sig_i[i_taylor, j_taylor],
-                                                       sig_j[i_taylor, j_taylor],
-                                                           r[i_taylor, j_taylor],
-                                                       delta[i_taylor, j_taylor],
-                                                                          id_o12)
-        etmp_taylor -= calc_Jij_slater_taylor_efficient(sig_i[i_taylor, j_taylor],
-                                                        sig_j[i_taylor, j_taylor],
-                                                                           cutoff,
-                                                        delta[i_taylor, j_taylor],
-                                                                           id_o12)
-        etmp_taylor -= ((r[i_taylor, j_taylor] - cutoff) 
-                       * (r[i_taylor, j_taylor]**2 * (3 * cutoff - 2 * r[i_taylor, j_taylor]) / cutoff**3) 
-                       * force_Jij_slater_taylor_efficient(sig_i[i_taylor, j_taylor],
-                                                           sig_j[i_taylor, j_taylor],
-                                                                              cutoff,
-                                                           delta[i_taylor, j_taylor],
-                                                                              id_o12))
+        id_o12 = delta[i_taylor, j_taylor] != 0.0
+        etmp_taylor = calc_Jij_slater_taylor_efficient(
+            sig_i[i_taylor, j_taylor],
+            sig_j[i_taylor, j_taylor],
+            r[i_taylor, j_taylor],
+            delta[i_taylor, j_taylor],
+            id_o12,
+        )
+        etmp_taylor -= calc_Jij_slater_taylor_efficient(
+            sig_i[i_taylor, j_taylor],
+            sig_j[i_taylor, j_taylor],
+            cutoff,
+            delta[i_taylor, j_taylor],
+            id_o12,
+        )
+        etmp_taylor -= (
+            (r[i_taylor, j_taylor] - cutoff)
+            * (r[i_taylor, j_taylor] ** 2 * (3 * cutoff - 2 * r[i_taylor, j_taylor]) / cutoff**3)
+            * force_Jij_slater_taylor_efficient(
+                sig_i[i_taylor, j_taylor],
+                sig_j[i_taylor, j_taylor],
+                cutoff,
+                delta[i_taylor, j_taylor],
+                id_o12,
+            )
+        )
         etmp_taylor *= R4PIE0
-        rows.append(i_taylor) 
-        cols.append(j_taylor) 
+        rows.append(i_taylor)
+        cols.append(j_taylor)
         data.append(etmp_taylor)
-    etmp = coo_array((np.concatenate(data + data), 
-                     (np.concatenate(rows + cols),
-                      np.concatenate(cols + rows))),
-                      shape=r.shape)
+    etmp = coo_array(
+        (np.concatenate(data + data), (np.concatenate(rows + cols), np.concatenate(cols + rows))),
+        shape=r.shape,
+    )
     return etmp
 
 
 def calc_Jij_slater_exact_efficient(sig_i, sig_j, r):
-    return (1.0 - fij(sig_i, sig_j, r) -fij(sig_j, sig_i, r)) / r
+    return (1.0 - fij(sig_i, sig_j, r) - fij(sig_j, sig_i, r)) / r
 
 
 def force_Jij_slater_exact_efficient(sig_i, sig_j, r):
@@ -393,7 +427,7 @@ def f0ij(f1ij, sig_i, sig_j):
 
 
 def f1ij(sig_i, sig_j):
-    return (sig_i**3) / (2.0 * (sig_i**2 - sig_j**2)**2)
+    return (sig_i**3) / (2.0 * (sig_i**2 - sig_j**2) ** 2)
 
 
 def dfij(sig_i, sig_j, r):
@@ -410,7 +444,7 @@ def calc_Jij_slater_taylor_efficient(sig_i, sig_j, r, delta, id_o12):
         etmp[id_o12] += 0.5 * t0ij(sig_j[id_o12], (r / sig_j)[id_o12])
         etmp[id_o12] -= 0.5 * t12ij(sig_j[id_o12], (r / sig_j)[id_o12], -delta[id_o12])
     return etmp
-        
+
 
 def force_Jij_slater_taylor_efficient(sig_i, sig_j, r, delta, id_o12):
     etmp = np.zeros_like(sig_i)
@@ -440,15 +474,22 @@ def p1ij(r):
 
 
 def p2ij(r):
-    return (((- C21 * r - C22) * r + C23) * r + C24) * r + C25
+    return (((-C21 * r - C22) * r + C23) * r + C24) * r + C25
 
 
 def dt0ij(sig_i, rs_i):
-    return (np.exp(-rs_i) * (p0ij(rs_i) - sdp0ij(rs_i)) / sig_i - t0ij(sig_i, rs_i)) / (rs_i * sig_i)
+    return (np.exp(-rs_i) * (p0ij(rs_i) - sdp0ij(rs_i)) / sig_i - t0ij(sig_i, rs_i)) / (
+        rs_i * sig_i
+    )
 
 
 def dt12ij(sig_i, rs_i, delta):
-    return delta * np.exp(-rs_i) * ((p1ij(rs_i) - sdp1ij(rs_i)) + delta * (p2ij(rs_i) - sdp2ij(rs_i)) / sig_i) / sig_i**3
+    return (
+        delta
+        * np.exp(-rs_i)
+        * ((p1ij(rs_i) - sdp1ij(rs_i)) + delta * (p2ij(rs_i) - sdp2ij(rs_i)) / sig_i)
+        / sig_i**3
+    )
 
 
 def sdp0ij(r):
@@ -460,7 +501,7 @@ def sdp1ij(r):
 
 
 def sdp2ij(r):
-    return ((- 4.0 * C21 * r - 3.0 * C22) * r + 2.0 * C23) * r + C24
+    return ((-4.0 * C21 * r - 3.0 * C22) * r + 2.0 * C23) * r + C24
 
 
 def calc_Jij_point(r):
@@ -504,6 +545,7 @@ def calc_Jii_self_slater_dsf(sig_i, cutoff):
     etemp -= t0ij(sig_i, cutoff / sig_i)
     etemp += dt0ij(sig_i, cutoff / sig_i) * cutoff
     return R4PIE0 * etemp
+
 
 def calc_Jii_self_point(sig_i):
     return 0.0

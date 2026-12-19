@@ -1,13 +1,12 @@
 """
-    
-                chargemodels
 
-    BFJ 2023 : implementation of fluctuating charge models (geometric and topologic)
+            chargemodels
 
-    used for one-shot or on-the-fly charge (and electrostatic energy/force) generation
+BFJ 2023 : implementation of fluctuating charge models (geometric and topologic)
+
+used for one-shot or on-the-fly charge (and electrostatic energy/force) generation
 
 """
-
 
 import sys
 import numpy as np
@@ -16,6 +15,7 @@ from functools import partial
 from molsys.util.constants import *
 from molsys.util.chargeinteractions import *
 from molsys.util.timer import Timer, timer
+from molsys.util.elems import get_covdistance
 import scipy.sparse.linalg as spla
 from scipy.sparse import coo_array, lil_array
 from tqdm import tqdm
@@ -31,14 +31,23 @@ class chargemodel:
     dummy methods are defined for methods that are shared by all models but are implemented differently
     """
 
-    def __init__(self, mol, dtype, cutoff, q_tot, solver="gesv", solvertols=[1e-05, 0.0], remove_annotations=False):
+    def __init__(
+        self,
+        mol,
+        dtype,
+        cutoff,
+        q_tot,
+        solver="gesv",
+        solvertols=[1e-05, 0.0],
+        remove_annotations=False,
+        ignore_missing=False,
+    ):
         """
         Parameters:
             mol (molsys.mol)                     : mol instance containing the atomistic system
             dtype (str)                          : charge distribution type used in the model
             cutoff (float)                       : distance cutoff for computation of matrix elements in the child classes
             q_tot (int)                          : total charge of the system
-            remove_annotations (bool, optional): if set to True, removes all annotations from the atom types,
             solver (str, optional)               : algorithm used to solve the charge fluctuation equations:
                                                      - gesv    (default): LAPACK _gesv routine via numpy.linalg.solve, yields exact solution
                                                      - spsolve (default): sparse solver via scipy.sparse.linalg.spsolve, yields exact solution
@@ -48,21 +57,46 @@ class chargemodel:
                                                          - bicgstab: biconjugate gradient stabilized
                                                          - gmres   : generalized minimal residual
             solvertols ([float, float], optional): tolerances used for the latter three solvers, corresponds to [rtol, atol] in scipy
+            remove_annotations (bool, optional)  : if set to True, removes all annotations from the atom types
+            ignore_missing (bool, optional)      : if set to True, ignores missing parameters and uses the generate_init values for these (convenient for fitting)
+                                                   TODO: implement this option for models other than topoqeq
         """
         self.timer = Timer("chargemodel")
-        assert dtype in ["gauss", "gauss_wolf", "gauss_dsf", "slater", "slater_wolf", "slater_dsf", "slater_hybrid", "point"], f"Unknown charge distribution type {dtype}"
+        assert dtype in [
+            "gauss",
+            "gauss_wolf",
+            "gauss_dsf",
+            "slater",
+            "slater_wolf",
+            "slater_dsf",
+            "slater_hybrid",
+            "point",
+        ], f"Unknown charge distribution type {dtype}"
         if solver == "gesv":
             self.solver = np.linalg.solve
         elif solver == "spsolve":
             self.solver = spla.spsolve
-        elif solver in ["cg", "bicg", "bicgstab", "cgs", "gmres", "lgmres", "minres", "qmr", "gcrotmk", "tfqmr"]:
+        elif solver in [
+            "cg",
+            "bicg",
+            "bicgstab",
+            "cgs",
+            "gmres",
+            "lgmres",
+            "minres",
+            "qmr",
+            "gcrotmk",
+            "tfqmr",
+        ]:
             solvermethod = getattr(spla, solver)
             rtol, atol = solvertols
+
             def solver_wrapper(H, x):
                 s, exit_code = solvermethod(H, x, rtol=rtol, atol=atol)
                 if exit_code != 0:
                     raise RuntimeError("ERROR: Numerical Breakdown in solver")
                 return s
+
             self.solver = solver_wrapper
         else:
             raise ValueError(f"Unknown SLE solver {solver}")
@@ -105,13 +139,13 @@ class chargemodel:
         sets up the hardness matrix of the molecular system
         """
         return
-    
+
     def reset_Jii(self):
         """
         convenience method that resets the diagonal elements of the already setup hardness matrix
         """
         return
-    
+
     def setup_q_base(self):
         """
         sets up the base charges of the molecular system (TODO: not yet implemented)
@@ -131,7 +165,7 @@ class chargemodel:
         solves the system of linear equations of the respective model and yields the atomic charges
         """
         return
-    
+
     def calc(self):
         """
         convenience method that calls all methods setting up and solving the SLE
@@ -155,7 +189,7 @@ class chargemodel:
         reads in the parameters needed by the model from one or more external files
         """
         return
-    
+
     def generate_init_qeq_params(self, fill_values=[1.0, 0.0, 0.0, 0.0, 0.0]):
         """
         returns a complete qeq parameter dictionary with all parameters set according to fill_values
@@ -175,7 +209,17 @@ class qeq(chargemodel):
     makes use of the inter module for reading and storage of parameters and computation of J
     """
 
-    def __init__(self, mol, dtype, cutoff, q_tot, solver="gesv", solvertols=[1e-05, 0.0], qeq_parfile=None, remove_annotations=False):
+    def __init__(
+        self,
+        mol,
+        dtype,
+        cutoff,
+        q_tot,
+        solver="gesv",
+        solvertols=[1e-05, 0.0],
+        qeq_parfile=None,
+        remove_annotations=False,
+    ):
         """
         Parameters (new):
             qeq_parfile (str, optional): name of the file containing the qeq parameters
@@ -199,12 +243,14 @@ class qeq(chargemodel):
         self.Jij = inter.Jij(self.mol, self.cutoff, 1.0, params, dtype=dtype, outf=sys.stdout)
         self.Jii_self = self.Jij.calc_Jii_self()
         return
-    
+
     def setup_EN(self):
         """
         sets up the electronegativity vector of the molecular system
         """
-        self.EN_vec = np.array([self.Jij.params[self.atypes[i]][2] for i in range(self.natoms)], "d")
+        self.EN_vec = np.array(
+            [self.Jij.params[self.atypes[i]][2] for i in range(self.natoms)], "d"
+        )
         self.EN_vec += self.pot_field
         return
 
@@ -214,11 +260,15 @@ class qeq(chargemodel):
         # eigval_J = np.linalg.eigvals(self.Jij_mat)
         # self.eigval_J_min = eigval_J.min()
         return
-    
+
     def reset_Jii(self):
-        Jii = np.array([self.Jii_self[self.atypes[i]] 
-                        + self.Jij.params[self.atypes[i]][1] 
-                        for i in range(self.natoms)], "d")
+        Jii = np.array(
+            [
+                self.Jii_self[self.atypes[i]] + self.Jij.params[self.atypes[i]][1]
+                for i in range(self.natoms)
+            ],
+            "d",
+        )
         np.fill_diagonal(self.J_mat, Jii)
         return
 
@@ -246,9 +296,9 @@ class qeq(chargemodel):
         with self.solve_timer.fork("solve SLE") as self.SLE_timer:
             s = self.solver(H, x)
         # extract charge from solution vector
-        self.q = s[:self.natoms]
+        self.q = s[: self.natoms]
         return s
-    
+
     def calc(self):
         with self.timer.fork("setup_EN"):
             self.setup_EN()
@@ -257,9 +307,9 @@ class qeq(chargemodel):
         with self.timer.fork("solve") as self.solve_timer:
             res = self.solve()
         return res
-        #self.setup_EN()
-        #self.setup_J()
-        #return self.solve()
+        # self.setup_EN()
+        # self.setup_J()
+        # return self.solve()
 
     def compute_energy(self):
         E_EN = np.dot(self.EN_vec, self.q)
@@ -278,21 +328,43 @@ class qeq(chargemodel):
 
 
 class qeq_core_valence(qeq):
-
     """
     a qeq class that computes the J matrix and solves the qeq SLE under the assumption of seperated core (point) and valence (distributed) charges
     inherits from the qeq class
     """
 
-    def __init__(self, mol, dtype, cutoff, q_tot, solver="gesv", solvertols=[1e-05, 0.0], qeq_parfile=None, remove_annotations=False):
-        assert dtype in ["slater", "gauss_dsf"], "Only Slater-type or Gauss-DSF-type valence charge distributions supported for now"  # TODO
-        super().__init__(mol, dtype, cutoff, q_tot, solver, solvertols, qeq_parfile, remove_annotations=remove_annotations)
+    def __init__(
+        self,
+        mol,
+        dtype,
+        cutoff,
+        q_tot,
+        solver="gesv",
+        solvertols=[1e-05, 0.0],
+        qeq_parfile=None,
+        remove_annotations=False,
+    ):
+        assert dtype in ["slater", "gauss_dsf"], (
+            "Only Slater-type or Gauss-DSF-type valence charge distributions supported for now"
+        )  # TODO
+        super().__init__(
+            mol,
+            dtype,
+            cutoff,
+            q_tot,
+            solver,
+            solvertols,
+            qeq_parfile,
+            remove_annotations=remove_annotations,
+        )
         # need to get this guy back into our namespace
         params = self.Jij.params
         cv_type = dtype + "_point"
         self.Jij_cv = inter.Jij(self.mol, self.cutoff, 1.0, params, dtype=cv_type, outf=sys.stdout)
         self.Jii_self_cv = self.Jij_cv.calc_Jii_self()
-        self.Jij_core = inter.Jij(self.mol, self.cutoff, 1.0, params, dtype="point", outf=sys.stdout)
+        self.Jij_core = inter.Jij(
+            self.mol, self.cutoff, 1.0, params, dtype="point", outf=sys.stdout
+        )
         return
 
     def setup_J(self):
@@ -302,7 +374,7 @@ class qeq_core_valence(qeq):
         self.Jij_core.calc()
         self.J_core_mat = self.Jij_core.get_nonsparse()
         return
-    
+
     def reset_Jii(self):
         return super().reset_Jii()
 
@@ -315,7 +387,7 @@ class qeq_core_valence(qeq):
 
     def setup_SLE(self):
         H, x = qeq.setup_SLE(self)
-        x[:self.natoms] -= np.dot(self.J_cv_mat, self.q_core)
+        x[: self.natoms] -= np.dot(self.J_cv_mat, self.q_core)
         x[self.natoms] += self.q_core.sum()
         return H, x
 
@@ -323,7 +395,7 @@ class qeq_core_valence(qeq):
         s = super().solve()
         self.q += self.q_core
         return s
-    
+
     def calc(self):
         self.setup_q_core()
         return super().calc()
@@ -348,7 +420,6 @@ class qeq_core_valence(qeq):
 
 
 class acks2(qeq):
-
     """
     the standard ACKS2 class
     inherits from qeq class
@@ -358,7 +429,19 @@ class acks2(qeq):
     makes use of the graph-tools module for detection of these equivalencies
     """
 
-    def __init__(self, mol, dtype, cutoff, q_tot, solver="gesv", solvertols=[1e-05, 0.0], qeq_parfile=None, inter_cutoff=10000, acks2_parfile=None, remove_annotations=False):
+    def __init__(
+        self,
+        mol,
+        dtype,
+        cutoff,
+        q_tot,
+        solver="gesv",
+        solvertols=[1e-05, 0.0],
+        qeq_parfile=None,
+        inter_cutoff=10000,
+        acks2_parfile=None,
+        remove_annotations=False,
+    ):
         """
         Parameters (new):
             inter_cutoff (int, optional) : number of consecutive bonds between two atoms starting at which intramolecular non-interacting
@@ -368,7 +451,16 @@ class acks2(qeq):
                                            if none is given all non-interacting response parameters are initialized as 0.0,
                                            default is None
         """
-        super().__init__(mol, dtype, cutoff, q_tot, solver, solvertols, qeq_parfile, remove_annotations=remove_annotations)
+        super().__init__(
+            mol,
+            dtype,
+            cutoff,
+            q_tot,
+            solver,
+            solvertols,
+            qeq_parfile,
+            remove_annotations=remove_annotations,
+        )
         try:
             # probably still not best practice
             global grt
@@ -376,7 +468,8 @@ class acks2(qeq):
         except:
             raise ImportError("ImportError: Impossible to load graph-tool")
         # set up the molecular graph
-        self.mol.addon("graph")
+        if "graph" not in self.mol.loaded_addons:
+            self.mol.addon("graph")
         self.mol.graph.make_graph(rule=2, hashes=False)
         self.molg = self.mol.graph.molg
         # compute matrix containing number of bonds between each atom pair
@@ -384,7 +477,7 @@ class acks2(qeq):
         # generate unique atomtypes
         self.utypes = []
         for n, t in enumerate(self.atypes):
-            self.utypes.append(t + "%" + str(n+1))
+            self.utypes.append(t + "%" + str(n + 1))
         # get equivalent atom pairs
         self.detect_Xij_equivs()
         # set default (zero) parameters
@@ -402,13 +495,15 @@ class acks2(qeq):
                 else:
                     params[up] = None
             if None in params.values():
-                print("WARNING: Incomplete Xij parameter set! Equalizing missing parameters with existing equivalencies and setting remainder to 0.0.")
+                print(
+                    "WARNING: Incomplete Xij parameter set! Equalizing missing parameters with existing equivalencies and setting remainder to 0.0."
+                )
                 # autocomplete missing parameters
                 params = self.autocomplete_Xij_params(params)
         self.Xij = inter.Xij(self.mol, self.cutoff, 1.0, params, outf=sys.stdout)
         self.u = np.zeros([self.natoms], "d")
         return
-    
+
     def reset_Jii(self):
         return super().reset_Jii()
 
@@ -430,11 +525,11 @@ class acks2(qeq):
         H[:na, :na] = self.J_mat[:, :]
         H[na, :na] = -1.0
         H[:na, na] = -1.0
-        H[:na, na+1:N-1] = -np.eye(na)
-        H[na+1:N-1, :na] = -np.eye(na)
-        H[na+1:N-1, na+1:N-1] = self.X_mat[:, :]
-        H[N-1, na+1:N-1] = -1.0
-        H[na+1:N-1, N-1] = -1.0
+        H[:na, na + 1 : N - 1] = -np.eye(na)
+        H[na + 1 : N - 1, :na] = -np.eye(na)
+        H[na + 1 : N - 1, na + 1 : N - 1] = self.X_mat[:, :]
+        H[N - 1, na + 1 : N - 1] = -1.0
+        H[na + 1 : N - 1, N - 1] = -1.0
         # fill x vector
         x[:na] = -self.EN_vec[:]
         x[na] = -self.q_tot
@@ -445,9 +540,9 @@ class acks2(qeq):
         na = self.natoms
         N = (na + 1) * 2
         # extract potential from solution vector
-        self.u = s[na+1:N-1]
+        self.u = s[na + 1 : N - 1]
         return s
-    
+
     def calc(self):
         self.setup_X()
         return super().calc()
@@ -467,7 +562,7 @@ class acks2(qeq):
         params_Xij = OrderedDict()
         for i in range(self.natoms):
             ui = self.utypes[i]
-            for j in range(i+1, self.natoms):
+            for j in range(i + 1, self.natoms):
                 uj = self.utypes[j]
                 uij = ui + ":" + uj
                 uji = uj + ":" + ui
@@ -512,7 +607,7 @@ class acks2(qeq):
         upairs = []
         for i in range(self.natoms):
             ui = self.utypes[i]
-            for j in range(i+1, self.natoms):
+            for j in range(i + 1, self.natoms):
                 uj = self.utypes[j]
                 uij = ui + ":" + uj
                 uji = uj + ":" + ui
@@ -524,13 +619,13 @@ class acks2(qeq):
             ui_1, ui_2 = upi.split(":")
             ai_1, ni_1 = ui_1.split("%")
             ai_2, ni_2 = ui_2.split("%")
-            nbonds_i = self.nbondmat[int(ni_1)-1, int(ni_2)-1]
+            nbonds_i = self.nbondmat[int(ni_1) - 1, int(ni_2) - 1]
             for upj in upairs[:]:
                 uj_1, uj_2 = upj.split(":")
                 aj_1, nj_1 = uj_1.split("%")
                 aj_2, nj_2 = uj_2.split("%")
                 if [ai_1, ai_2] in [[aj_1, aj_2], [aj_2, aj_1]]:
-                    nbonds_j = self.nbondmat[int(nj_1)-1, int(nj_2)-1]
+                    nbonds_j = self.nbondmat[int(nj_1) - 1, int(nj_2) - 1]
                     if nbonds_i == nbonds_j:
                         self.Xij_equivs[upi].append(upj)
                         upairs.remove(upj)
@@ -538,7 +633,6 @@ class acks2(qeq):
 
 
 class topoqeq(chargemodel):
-
     """
     A QEq class using topological distances for the computation of the offdiagonal elements of J
     inherits from base chargemodel class and borrows some methods from the qeq sibling class
@@ -547,26 +641,46 @@ class topoqeq(chargemodel):
     NOTE: many desired functionalities are not yet implemented and will be added over time
     """
 
-    def __init__(self, mol, dtype, cutoff, q_tot, solver="gesv", solvertols=[1e-05, 0.0], rule=2, from_ff=False, qeq_parfile=None, remove_annotations=False):
+    def __init__(
+        self,
+        mol,
+        dtype,
+        cutoff,
+        q_tot,
+        solver="gesv",
+        solvertols=[1e-05, 0.0],
+        rule=2,
+        from_ff=False,
+        qeq_parfile=None,
+        remove_annotations=False,
+        ignore_missing=False,
+    ):
         """
         Parameters (new):
             rule (int, optional)       : sets level of atom type diversification:
                                              0 - element type (e.g. "c")
-                                             1 - hybridization type (e.g. "c4")
+                                             1 - coordination type (e.g. "c4")
                                              2 - MOF-FF style atom type (e.g. "c4_c1h3")
                                              3 - MOF-FF style atom type extended by secondary neighborhood (e.g. "c4_c1h3_c3_c2o1_h1_c1%3")
-            from_ff (bool, optional)   : (TODO: not yet functional) if set to True, r_0 values are taken from loaded ff addon,
-                                         else they are taken from the internal chargeparam database
-            qeq_parfile (str, optional): name of the file containing the qeq parameters,
-                                         if none is given they are taken from the internal chargeparam database
+            from_ff (bool, optional)   : if set to True, QEq parameters are taken from loaded ff addon
+            qeq_parfile (str, optional): name of the file containing the qeq parameters
         Parameters (modified):
             cutoff (float)             : maximum topological distance between two atoms on the molecular graph
-                                         for which J matrix elements are computed, the rest are set to zero, 
+                                         for which J matrix elements are computed, the rest are set to zero,
                                          a negative number leads to computation of all elements
         """
-        super().__init__(mol, dtype, cutoff, q_tot, solver, solvertols, remove_annotations=remove_annotations)
+        super().__init__(
+            mol,
+            dtype,
+            cutoff,
+            q_tot,
+            solver,
+            solvertols,
+            remove_annotations=remove_annotations,
+            ignore_missing=ignore_missing,
+        )
         self.timer.start()
-        assert rule in [0,1,2,3], f"Unknown rule {rule} for molecular graph vertices"
+        assert rule in [0, 1, 2, 3], f"Unknown rule {rule} for molecular graph vertices"
         try:
             # probably still not best practice
             global grt
@@ -580,7 +694,8 @@ class topoqeq(chargemodel):
         # assign calculation methods for the elements of the hardness matrix depending on distribution type
         self.calc_Jij, self.calc_Jii_self = self.assign_calc_methods()
         # set up the molecular graph
-        self.mol.addon("graph")
+        if "graph" not in self.mol.loaded_addons:
+            self.mol.addon("graph")
         if rule == 3:
             self.mol.graph.make_graph(rule=2, hashes=False)
             self.molg = self.mol.graph.molg
@@ -600,30 +715,27 @@ class topoqeq(chargemodel):
             params = self.mol.ff.topoqeq_par["par"]
         elif qeq_parfile != None:
             params = self.read_parameters(qeq_parfile)
-        else:
-            #TEMPORARY HACK: REMOVE DATABASE OPTION
-            #from molsys.util.chargeparam import topoqeq_params
-            ## TODO: this is an inbetween solution for fitting, should maybe add a from_db flag
-            #params = {}
-            #for at in dict.fromkeys(self.atypes):
-            #    try:
-            #        params[at] =  topoqeq_params[rule][at]
-            #    except:
-            #        pass
-            #        #print("WARNING: Missing qeq parameters for atype {}, will be set to default values. Charges will be nonsense!".format(at))
-            print("WARNING: Missing TopoQEq parameters, all will be set to default values. Charges will be nonsense!")
+        elif ignore_missing:
             pass
+        else:
+            raise ValueError(f"No QEq parameters")
+        missing = []
         for k in self.params.keys():
             try:
                 self.params[k] = params[k]
             except:
-                pass
+                missing.append(k)
+        if not ignore_missing:
+            if len(missing) > 0:
+                missing_str = ", ".join(missing)
+                print(missing_str)
+                raise ValueError(f"Missing QEq parameters for: {missing_str}")
         # computing and storing the distance matrix here seems convenient for now
         with self.timer.fork("compute_distmat"):
             self.distmat = self.compute_distmat()
         self.timer.stop()
         return
-    
+
     def setup_EN(self):
         self.EN_vec = np.array([self.params[self.atypes[i]][2] for i in range(self.natoms)], "d")
         self.EN_vec += self.pot_field
@@ -637,7 +749,7 @@ class topoqeq(chargemodel):
         self.J_mat = np.zeros((self.natoms, self.natoms))
         sigmas = np.array([self.params[at][0] for at in self.atypes])
         sigmamat_i, sigmamat_j = np.meshgrid(sigmas, sigmas)
-        mask = (self.distmat != 0.0)# & (self.distmat != np.inf)
+        mask = self.distmat != 0.0  # & (self.distmat != np.inf)
         self.J_mat[mask] = self.calc_Jij(sigmamat_i[mask], sigmamat_j[mask], self.distmat[mask])
         self.reset_Jii()
         # NOTE: next step is actually only necessary for slater, where J needs to be symmetrized for cases where id_o12 is not empty
@@ -654,7 +766,7 @@ class topoqeq(chargemodel):
         for i in range(self.natoms):
             atype_i = self.atypes[i]
             sig_i = self.params[atype_i][0]
-            for j in range(i+1, self.natoms):
+            for j in range(i + 1, self.natoms):
                 atype_j = self.atypes[j]
                 sig_j = self.params[atype_j][0]
                 r = self.distmat[i, j]
@@ -664,7 +776,7 @@ class topoqeq(chargemodel):
                     self.J_mat[j, i] = rij
             self.J_mat[i, i] = self.params[atype_i][1] + self.calc_Jii_self(sig_i)
         return
-    
+
     def reset_Jii(self):
         sigmas = np.array([self.params[at][0] for at in self.atypes])
         Jii_corr = np.array([self.params[at][1] for at in self.atypes])
@@ -680,7 +792,7 @@ class topoqeq(chargemodel):
     def solve(self):
         """borrowed from qeq"""
         return qeq.solve(self)
-    
+
     def calc(self):
         """borrowed from qeq"""
         return qeq.calc(self)
@@ -702,6 +814,7 @@ class topoqeq(chargemodel):
 
     def get_2nd_neighbor_atypes(self):
         from collections import Counter
+
         atypes = self.molg.vp["type"]
         atypes_new = []
         for v in self.molg.vertices():
@@ -715,48 +828,17 @@ class topoqeq(chargemodel):
             atypes_new.append(at_v.rstrip("%1"))
         return atypes_new
 
-    def compute_bondlengths_from_cov_radii(self):
-        from molsys.util.elems import get_covdistance
-        bondlengths = {}
-        # use mols atypes, since self.atypes may have been modified by remove_annotations
-        uniques = list(set(self.mol.get_atypes()))
-        nunq = len(uniques)
-        if self.rule == 0:
-            for ni in range(nunq):
-                ati = uniques[ni]
-                for nj in range(ni, nunq):
-                    atj = uniques[nj]
-                    dist = get_covdistance((ati, atj))
-                    bondlengths[(ati, atj)] = dist
-                    bondlengths[(atj, ati)] = dist
-        else:
-            for ni in range(nunq):
-                ati = uniques[ni]
-                ei = ati.split("_")[0][:-1]
-                for nj in range(ni, nunq):
-                    atj = uniques[nj]
-                    ej = atj.split("_")[0][:-1]
-                    dist = get_covdistance((ei, ej))
-                    bondlengths[(ati, atj)] = dist
-                    bondlengths[(atj, ati)] = dist
-        return bondlengths
-
     def compute_distmat(self):
         """
         computes the topological distance matrix for an existing molecular graph
         the topological bondlengths are computed from covalent radii defined in molsys.util.elems
         """
         bondlength = self.molg.new_edge_property("double")
-        bondlengths = self.compute_bondlengths_from_cov_radii()
+        # topological bond lengths from the covalent radii of the two elements: independent of the
+        # atom type resolution (rule) and of annotations (vertex i of the graph is atom i)
+        elems = self.mol.get_elems()
         for edge in self.molg.edges():
-            atype_i = self.molg.vp.type[edge.source()]
-            atype_j = self.molg.vp.type[edge.target()]
-            atat_ij = (atype_i, atype_j)
-            atat_ji = (atype_j, atype_i)
-            try:
-                bondlength[edge] = bondlengths[atat_ij]
-            except:
-                bondlength[edge] = bondlengths[atat_ji]
+            bondlength[edge] = get_covdistance((elems[int(edge.source())], elems[int(edge.target())]))
         self.molg.edge_properties["bondlengths"] = bondlength
         distmat = grt.topology.shortest_distance(self.molg, weights=bondlength)
         distmat = distmat.get_2d_array(range(self.natoms))
@@ -794,38 +876,60 @@ class topoqeq(chargemodel):
             self.calc_Jii_self = calc_Jii_self_point
         return self.calc_Jij, self.calc_Jii_self
 
+
 class topoqeq_sparse(topoqeq):
-
     """
-    A QEq class using topological distances for the computation of the offdiagonal elements of J
-    inherits from base chargemodel class and borrows some methods from the qeq sibling class
-    NOTE: inheriting from the qeq class should be about as code efficient as the current version, it's a matter of choice
-    makes use of the graph-tools module for operations on the molecular systems graph representation
-    NOTE: many desired functionalities are not yet implemented and will be added over time
+    Sparse variant of topological QEq
+    inherits from topoqeq (dense)
     """
 
-    def __init__(self, mol, dtype, cutoff, q_tot, solver="spsolve", solvertols=[1e-05, 0.0], rule=2, from_ff=False, qeq_parfile=None, remove_annotations=False):
+    def __init__(
+        self,
+        mol,
+        dtype,
+        cutoff,
+        q_tot,
+        solver="spsolve",
+        solvertols=[1e-05, 0.0],
+        rule=2,
+        from_ff=False,
+        qeq_parfile=None,
+        remove_annotations=False,
+        ignore_missing=False,
+    ):
         """
         Parameters (new):
             rule (int, optional)       : sets level of atom type diversification:
                                              0 - element type (e.g. "c")
-                                             1 - hybridization type (e.g. "c4")
+                                             1 - coordination type (e.g. "c4")
                                              2 - MOF-FF style atom type (e.g. "c4_c1h3")
                                              3 - MOF-FF style atom type extended by secondary neighborhood (e.g. "c4_c1h3_c3_c2o1_h1_c1%3")
-            from_ff (bool, optional)   : (TODO: not yet functional) if set to True, r_0 values are taken from loaded ff addon,
-                                         else they are taken from the internal chargeparam database
+            from_ff (bool, optional)   : if set to True, QEq parameters are taken from loaded ff addon
             qeq_parfile (str, optional): name of the file containing the qeq parameters,
                                          if none is given they are taken from the internal chargeparam database
         Parameters (modified):
             cutoff (float)             : maximum topological distance between two atoms on the molecular graph
-                                         for which J matrix elements are computed, the rest are set to zero, 
+                                         for which J matrix elements are computed, the rest are set to zero,
                                          a negative number leads to computation of all elements
         """
-        super().__init__(mol, dtype, cutoff, q_tot, solver, solvertols, rule, from_ff, qeq_parfile, remove_annotations=remove_annotations)
+        super().__init__(
+            mol,
+            dtype,
+            cutoff,
+            q_tot,
+            solver,
+            solvertols,
+            rule,
+            from_ff,
+            qeq_parfile,
+            remove_annotations=remove_annotations,
+            ignore_missing=ignore_missing,
+        )
         assert dtype in ["slater", "slater_wolf", "slater_dsf", "slater_hybrid"], (
-                        f"Charge distribution type {dtype} not implemented in sparse TopoQEq, only Slater-type distributions")
+            f"Charge distribution type {dtype} not implemented in sparse TopoQEq, only Slater-type distributions"
+        )
         return
-    
+
     def setup_J(self):
         """
         new numpyified version which is much faster than nested loop for large systems
@@ -862,12 +966,18 @@ class topoqeq_sparse(topoqeq):
         # fill H matrix
         H = self.J_mat
         data = -np.ones(2 * na)
-        rows_a = np.arange(0, na) 
+        rows_a = np.arange(0, na)
         rows_b = np.zeros(na, dtype="int") + na
-        H = coo_array((np.concatenate((H.data, data)),
-                       (np.concatenate((H.coords[0], rows_a, rows_b)),
-                        np.concatenate((H.coords[1], rows_b, rows_a)))),
-                      shape=(N, N))
+        H = coo_array(
+            (
+                np.concatenate((H.data, data)),
+                (
+                    np.concatenate((H.coords[0], rows_a, rows_b)),
+                    np.concatenate((H.coords[1], rows_b, rows_a)),
+                ),
+            ),
+            shape=(N, N),
+        )
         H = H.tocsc()
         # fill x vector
         x[:na] = -self.EN_vec[:]
@@ -880,16 +990,11 @@ class topoqeq_sparse(topoqeq):
         the topological bondlengths are computed from covalent radii defined in molsys.util.elems
         """
         bondlength = self.molg.new_edge_property("double")
-        bondlengths = self.compute_bondlengths_from_cov_radii()
+        # topological bond lengths from the covalent radii of the two elements: independent of the
+        # atom type resolution (rule) and of annotations (vertex i of the graph is atom i)
+        elems = self.mol.get_elems()
         for edge in self.molg.edges():
-            atype_i = self.molg.vp.type[edge.source()]
-            atype_j = self.molg.vp.type[edge.target()]
-            atat_ij = (atype_i, atype_j)
-            atat_ji = (atype_j, atype_i)
-            try:
-                bondlength[edge] = bondlengths[atat_ij]
-            except:
-                bondlength[edge] = bondlengths[atat_ji]
+            bondlength[edge] = get_covdistance((elems[int(edge.source())], elems[int(edge.target())]))
         self.molg.edge_properties["bondlengths"] = bondlength
         rows = []
         cols = []
@@ -901,7 +1006,9 @@ class topoqeq_sparse(topoqeq):
             max_dist = None
             cutoff = np.inf
         for i in tqdm(range(self.natoms), desc="Computing Distance Matrix"):
-            distmap = grt.topology.shortest_distance(self.molg, source=self.molg.vertex(i), max_dist=max_dist, weights=bondlength)
+            distmap = grt.topology.shortest_distance(
+                self.molg, source=self.molg.vertex(i), max_dist=max_dist, weights=bondlength
+            )
             distmat_i = distmap.get_array()
             nonzero = np.where(np.logical_and(distmat_i > 0, distmat_i <= cutoff))[0]
             # This will make distmat triangular, no idea if this is necessary
@@ -914,7 +1021,6 @@ class topoqeq_sparse(topoqeq):
         distmat = distmat.tocsc()
         self.distmat = distmat
         return self.distmat
-
 
     def assign_calc_methods(self):
         """

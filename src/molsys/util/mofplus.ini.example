@@ -1,0 +1,19 @@
+# ~/.mofplus.ini -- server settings and credentials per server (chmod 600 ~/.mofplus.ini !)
+# used by molsys.util.napi (api.open(server), connect, server_settings) and assign_FF --server <alias|url>
+#
+# Without this file napi connects to https://ffdb.aci.rub.de as guest: read access to the public force
+# fields from anywhere, no login. This file is only needed for members of the CMC group: login with an
+# API token (private FFs, uploads), which only works from the CMC group network.
+
+[default]
+# server used if none is given (env MFPSERVER overrides this; without it: ffdb.aci.rub.de)
+server = ffdb
+
+[ffdb]
+url = https://ffdb.aci.rub.de
+user = your.name@rub.de
+# API token from https://ffdb.aci.rub.de/tokens (only from the CMC group network)
+token = ffdb_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+# outside the group network with your token: SSH SOCKS proxy via a group desktop for this server
+# (needs PySocks, see the how-to); without the proxy you are a guest (remove user/token for that)
+# proxy = socks5h://localhost:1080

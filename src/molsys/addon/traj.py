@@ -8,149 +8,166 @@ and potentially a cell array)
 
 supports also the writing to a trajectory file (just a concatenation ... use pdb if possible .. mfpx does not support trajectories)
 
-RS 2024: make this addon mpi tolerant for source=mpf5 (mfp5io is already parallel). 
+RS 2024: make this addon mpi tolerant for source=mpf5 (mfp5io is already parallel).
 
 """
 
-from molsys.util import mfp5io
-from molsys.fileIO import formats
+from dataclasses import dataclass, field
 import numpy as np
+import h5py
 
-# this is a fake force field engine ... just to have something that owns a mol object
-class fake_ffe:
 
-    def __init__(self, mol):
-        self.mol = mol
-        self.get_natoms = self.mol.get_natoms
-        return
+@dataclass(kw_only=True)
+class FrameData:
+    # This should probably be defined in mfp5io
+    xyz: np.ndarray | None = field(default=None)
+    cell: np.ndarray | None = field(default=None)
+    img: np.ndarray | None = field(default=None)
+    vel: np.ndarray | None = field(default=None)
+    forces: np.ndarray | None = field(default=None)
+    charges: np.ndarray | None = field(default=None)
+    stress: np.ndarray | None = field(default=None)
 
+
+# TODO: Ensure file is always closed in the end!
 class traj:
+    """Get data from the mfp5 file format"""
 
-    def __init__(self, mol, source="mfp5", **kwargs):
+    # taken from pylmps
+    bcond_map_num2word = {0: "non", 1: "iso", 2: "aniso", 3: "tri"}
+    bcond_map_word2num = {v: k for k, v in bcond_map_num2word.items()}
+
+    def __init__(self, mol, fname: str, stage: str, start_frame: int = 0, step: int = 1):
+        # WARN: The handling of step is a bit ambigious across the class!
         self._mol = mol
-        self.ffe = fake_ffe(mol)
-        self.is_master = self._mol.is_master
-        self.mpi_size = self._mol.mpi_size
-        self.mpi_comm = self._mol.mpi_comm
-        # set defaults
-        self.open_mfp5 = None
-        self.fid = 0
-        self.fmax = 0
+        self.fname: str = fname
+        self.stage: str = stage
+        self.step: int = step
+
+        self.file_handle: h5py.File = h5py.File(fname)
+        self.traj_group: h5py.Group
+
+        self.frame_properties: list[str] = []
+
+        self.frame_id: int = start_frame - 1
+        self.max_frame: int = 0
         self.variable_cell = False
+
+        self.timestep: float
+        self.frame_writeout_step: int
+        self.bcond: int
+
         # start up
-        self.set_source(source, **kwargs)
-
+        self._read_mfp5()
         return
 
-    def set_source(self, source, **kwargs):
-        assert source in ["mfp5", "array", "xyz"]
-        if source == "mfp5":
-            self.source = "mfp5"
-            # define mfp5 file by fname and stage and set arrays from there
-            if self.open_mfp5 is not None:
-                # there was a mfp5 as a source before  (maybe another stage?) close it!
-                self.open_mfp5.close()
-                self.variabale_cell = False
-                self.fmax = 0
-            # we compare with the mol object attached to the fake ffe to make sure that natoms etc matches
-            self.open_mfp5 = mfp5io.mfp5io(kwargs["fname"], ffe=self.ffe, restart=kwargs["stage"])
-            # in ordfer to mimic pylmps we attach this object as mfp5 to the ffe
-            self.ffe.mfp5 = self.open_mfp5
-            # get data from traj group
-            self.traj = self.open_mfp5.get_traj_from_stage(kwargs["stage"]) # we get None if mpi_rank > 0
-            fmax, variable_cell = 0, False
-            if self.is_master:
-                assert self.traj is not False, "Stage %s does not extist" % kwargs["stage"]
-                assert len(self.traj) > 0 , "No trajectory info in that stage"
-                assert "xyz" in self.traj, "Trajectory does not contain xyz coordinate info"
-                fmax = self.traj["xyz"].shape[0]
-                if "cell" in self.traj:
-                    # self.cell = np.array(traj["cell"])
-                    variable_cell = True
+    def __iter__(self):
+        return self
 
-            self.fmax, self.variable_cell = self.mpi_comm.bcast((fmax, variable_cell))
-            # self.xyz = traj["xyz"]    
-        elif source == "array":
-            self.source = "array"
-            self.source_xyz = kwargs["array"]
-            self.fmax = self.xyz.shape[0]
-            if "cell_array" in kwargs:
-                self.source_cell = kwargs["cell_array"]
-                self.variable_cell = True
-        elif source == "xyz":
-            # in thsi case we reopen the xyz file and read only the xyz positions. no variable cell
-            # also elements are skipped
-            # TBI make parallel
-            self.source = "xyz"
-            axyz = []
-            fxyz = open(kwargs["fname"], "r")
-            stop = False
-            while not stop:
-                line = fxyz.readline()
-                if len(line) > 0:
-                    natoms = int(line.split()[0])
-                    assert natoms == self._mol.get_natoms()
-                    fxyz.readline()
-                    xyz = []
-                    for i in range(natoms):
-                        line = fxyz.readline()
-                        xyz.append([float(v) for v in line.split()[1:4]])
-                    axyz.append(xyz)
-                else:
-                    stop = True
-            fxyz.close()
-            self.source_xyz = np.array(axyz)
-            self.fmax = self.xyz.shape[0]
-        # TBI : check shapes of cell arrays
-        self.set_frame(self.fid)
-        return
+    def __next__(self) -> FrameData:
+        if self.frame_id < self.max_frame:
+            self.frame_id += self.step
+            return self.get_frame_data()
+        else:
+            raise StopIteration
 
-    def set_frame(self, fid):
-        assert fid >= 0
-        assert fid < self.fmax
-        self.fid = fid
-        if self.source == "mfp5":
-            # get this from mfp5 trajectory (needs to be braodcasted if mpi > 1)
-            if self.is_master:
-                xyz = np.array(self.traj["xyz"][fid], dtype="float64")
+    def __enter__(self):
+        return self
+
+    def __exit__(self, type, value, traceback):
+        self.close()
+        return None
+
+    def __getitem__(self, idx):
+        if type(idx) is int:
+            return self.get_frame_data(idx)
+        elif type(idx) is slice:
+            if idx.step is None:
+                step = self.step
             else:
-                xyz = np.empty((self._mol.get_natoms(), 3), dtype="float64")
-            if self.mpi_size > 1:
-                self.mpi_comm.Bcast(xyz)
-            if self.variable_cell:
-                if self.is_master:
-                    cell = np.array(self.traj["cell"][fid], dtype="float64")
-                else:
-                    cell = np.empty((3, 3), dtype="float64")
-                if self.mpi_size > 1:
-                    self.mpi_comm.Bcast(cell)                
-        elif self.source == "array":
-            xyz = self.source_xyz[fid]
-            if self.variable_cell:
-                cell = self.source_cell[fid]
-        elif self.source == "xyz":
-            self.xyz = self.source_xyz[fid]
-        self._mol.set_xyz(xyz)
-        if self.variable_cell:
-            self._mol.set_cell(cell, cell_only=True)
+                step = idx.step
+            return self.get_frame_data(idx.start, idx.stop, step)
+        else:
+            raise ValueError("Invalid indexing")
+
+    def close(self) -> None:
+        self.file_handle.close()
+        return None
+
+    def get_frame_data(
+        self,
+        frame_id: int | None = None,
+        stop_id: int | None = None,
+        step: int | None = None,
+    ) -> FrameData:
+        # TODO: Do we need to assert indexing bounds? (Not default numpy behavior!)
+        if frame_id is None:
+            frame_id = self.frame_id
+
+        frame_data = FrameData()
+        for data_type in self.frame_properties:
+            if (stop_id is None) and (step is None):
+                data: np.ndarray = np.array(self.traj_group[data_type][frame_id])  # type: ignore
+            else:
+                data: np.ndarray = np.array(self.traj_group[data_type][frame_id:stop_id:step])  # type: ignore
+            setattr(frame_data, data_type, data)
+
+        return frame_data
+
+    def read_frame(self):
+        try:
+            return self.__next__()
+        except StopIteration:
+            return FrameData
+
+    def dump(
+        self,
+        frame_id: int = 0,
+        stop_id: int | None = None,
+        step: int = 1,
+        file: str = "dump.xyz",
+    ) -> None:
+        """Dump trajectory in ASCII"""
+        if stop_id is None:
+            stop_id = self.max_frame
+
+        mol = self._mol
+        elems = mol.get_elems()
+        natoms = mol.get_natoms()
+
+        with open(file, "w") as f:
+            for frame in range(frame_id, stop_id, step):
+                xyz = self.traj_group["xyz"][frame]
+
+                header = ""
+                if mol.periodic:
+                    header += (
+                        'Lattice="%12.6f %12.6f %12.6f %12.6f %12.6f %12.6f %12.6f %12.6f %12.6f" '
+                        % tuple(mol.cell.ravel())
+                    )
+                header += "Properties=species:S:1:pos:R:3"
+                f.write("%d\n" % mol.natoms)
+                f.write(header)
+                f.write("\n")
+                for i in range(natoms):
+                    f.write(
+                        "%2s %12.8f %12.8f %12.8f\n"
+                        % (elems[i].capitalize(), xyz[i, 0], xyz[i, 1], xyz[i, 2])
+                    )
+        return None
+
+    def _read_mfp5(self) -> None:
+        stage_group: h5py.Group = self.file_handle[self.stage]  # type: ignore
+        self.traj_group = stage_group["traj"]  # type: ignore
+        self.max_frame = self.traj_group["xyz"].shape[0]  # type: ignore
+        self.frame_properties = list(self.traj_group.keys())
+
+        self.frame_writeout_step: int = stage_group.attrs["tnstep"]  # type: ignore
+        self.timestep: int = stage_group.attrs["timestep"]  # type: ignore
+
+        bcond_keyword: str = stage_group.attrs["bcond"]  # type: ignore
+        self.bcond = self.bcond_map_word2num[bcond_keyword]
+
+        if "cell" in self.frame_properties:
+            self.variabale_cell = True
         return
-
-    def next_frame(self, step=1):
-        self.fid += step
-        self.set_frame(self.fid)
-        return
-
-    def write(self, fname, first=0, last=None, stride=1):
-        ftype = fname.rsplit(".", 1)[-1]
-        assert ftype in ["pdb", "xyz"] , "Filetype %s not allowed for trajectory writing" % ftype
-        if self._mol.mpi_rank == 0:
-            f = open(fname, "w")
-            if last is None:
-                last = self.fmax
-            for i in range(first, last, stride):
-                self.set_frame(i)
-                formats.write[ftype](self._mol, f)
-            f.close()
-        return
-
-

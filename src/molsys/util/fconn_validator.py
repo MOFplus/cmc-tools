@@ -8,6 +8,7 @@ Created on Fri Mar  3 09:17:19 2017
 import csv
 import string
 
+
 class fconn_validator:
     """
     class to validate fragment connectivities
@@ -29,9 +30,9 @@ class fconn_validator:
             csvf = open(csv_file, "r")
             csvreader = csv.reader(csvf, delimiter=",")
             for line in csvreader:
-                if len(line)> 0:
-                    pair = [line[0],line[1]]
-                    pair = map(string.strip,pair)
+                if len(line) > 0:
+                    pair = [line[0], line[1]]
+                    pair = map(string.strip, pair)
                     pair.sort()
                     spair = string.join(pair, ":")
                     if not spair in self.frag_pairs.keys():

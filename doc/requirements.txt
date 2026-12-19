@@ -1,0 +1,10 @@
+# packages to build the documentation on Read the Docs (see .readthedocs.yaml)
+# locally use the pixi environment instead: pixi run docs
+sphinx>=8
+myst-parser>=4
+sphinx-rtd-theme>=3
+# imported by the modules when autodoc reads the docstrings (heavier ones are mocked in conf.py)
+numpy
+scipy
+h5py
+ruamel.yaml

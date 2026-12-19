@@ -14,23 +14,23 @@ import molsys
 try:
     atom_identifier = sys.argv[2]
 except:
-    atom_identifier = 'He'
-
+    atom_identifier = "He"
 
 
 fname = sys.argv[1]
-name = fname.rsplit('.',1)[0]
+name = fname.rsplit(".", 1)[0]
 
 m = molsys.mol.from_file(fname)
+if sum(len(c) for c in m.conn) == 0:
+    # no connectivity in the file (e.g. xyz): detect it (the marker atoms must be bonded)
+    m.detect_conn()
 
 
-m.addon('bb')
+m.addon("bb")
 
-m.bb.add_bb_info(conn_identifier=atom_identifier,center_point = 'coc')
-m.periodic=False
+m.bb.setup_with_bb_info(conn_identifier=atom_identifier, center_point="coc")
+m.periodic = False
 m.cellparams = None
 m.cell = None
-m.is_bb   =True 
-m.write('bb_%s.mfpx' % (name,))
-
-
+m.is_bb = True
+m.write("bb_%s.mfpx" % (name,))

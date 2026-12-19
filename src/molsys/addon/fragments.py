@@ -22,7 +22,6 @@ class fragments:
     handling
     """
 
-
     def __init__(self, mol):
         self.timer = Timer("fragments addon")
         self._mol = mol
@@ -33,7 +32,7 @@ class fragments:
         # a dictionary to hold derived fragment graphs
         self.fgraphs = {}
         return
-    
+
     def report(self):
         self.timer.report()
         return
@@ -43,11 +42,13 @@ class fragments:
         """
         check if all atoms are in a fragment and all is consistent
         """
-        self.fragnames = []        # this a list of all existing fragment names
-        self.frag_atoms = []       # a list of the fragments with their atoms
-        self.nfrags =  max(self._mol.fragnumbers)+1
-        self.fraglist  = [None]*(self.nfrags) # additional list to hold the fragments with their name
-        self.frag_conn = []        # fragment connectivity (indices of fragments)
+        self.fragnames = []  # this a list of all existing fragment names
+        self.frag_atoms = []  # a list of the fragments with their atoms
+        self.nfrags = max(self._mol.fragnumbers) + 1
+        self.fraglist = [None] * (
+            self.nfrags
+        )  # additional list to hold the fragments with their name
+        self.frag_conn = []  # fragment connectivity (indices of fragments)
         self.frag_conn_atoms = []  # atoms making the fragemnt connectivity (tuples of atom indices: first in frgmnt, second in other fragmnt)
         for i in range(self.nfrags):
             self.frag_atoms.append([])
@@ -60,15 +61,17 @@ class fragments:
             fn = self._mol.fragnumbers[i]
             if ft == "0":
                 logger.error("atom %d (%s) is not in fragment" % (i, self._mol.atypes[i]))
-                self.setup=False
+                self.setup = False
             else:
                 if self.fraglist[fn] is None:
                     # set name of fragment
                     self.fraglist[fn] = ft
                 else:
                     # check if this is the same name
-                    assert self.fraglist[fn] == ft, \
-                         "The fragmentname %s of atom %d does not match with the prior definition %s" % (ft, i, self.fraglist[fn])
+                    assert self.fraglist[fn] == ft, (
+                        "The fragmentname %s of atom %d does not match with the prior definition %s"
+                        % (ft, i, self.fraglist[fn])
+                    )
                 if ft not in self.fragnames:
                     self.fragnames.append(ft)
                 self.frag_atoms[self._mol.fragnumbers[i]].append(i)
@@ -77,10 +80,10 @@ class fragments:
             raise ValueError("A fragment name is missing")
         return
 
-    def get_occurence_of_frag(self,name):
-        '''
-            returns the fragment count of the fragment with the given name
-        '''
+    def get_occurence_of_frag(self, name):
+        """
+        returns the fragment count of the fragment with the given name
+        """
         return self.fraglist.count(name)
 
     def get_fragnames(self):
@@ -96,7 +99,7 @@ class fragments:
         for i in range(self.nfrags):
             self.frag_conn.append([])
             self.frag_conn_atoms.append([])
-        for i,f in enumerate(self.fraglist):
+        for i, f in enumerate(self.fraglist):
             # determine all external bonds of this fragment
             for ia in self.frag_atoms[i]:
                 for ja in self._mol.conn[ia]:
@@ -104,9 +107,18 @@ class fragments:
                     if i != j:
                         # this is an external bond
                         self.frag_conn[i].append(j)
-                        self.frag_conn_atoms[i].append((ia,ja))
-                        logger.debug("fragment %d (%s) bonds to fragment %d (%s) %s - %s" %\
-                                      (i, f, j, self.fraglist[j], self._mol.atypes[ia], self._mol.atypes[ja]))
+                        self.frag_conn_atoms[i].append((ia, ja))
+                        # logger.debug(
+                        #     "fragment %d (%s) bonds to fragment %d (%s) %s - %s"
+                        #     % (
+                        #         i,
+                        #         f,
+                        #         j,
+                        #         self.fraglist[j],
+                        #         self._mol.atypes[ia],
+                        #         self._mol.atypes[ja],
+                        #     )
+                        # )
         return
 
     # TODO(RS): put the "validator in here" ... no extra class. source is like in fragmentizer either "file" or "mofp"
@@ -122,15 +134,18 @@ class fragments:
             - reset_atypes (boolean): if True the fragment name (or the merged fragment name) will be appended to the atype
 
         """
-        self.rev_fraglist = [None]*(self.nfrags)
-        self.frag_bond_types= {}
+        self.rev_fraglist = [None] * (self.nfrags)
+        self.frag_bond_types = {}
         errors = 0
         # iterate over all frags and check their frag connections (if conencted frag is higher index)
         for i in range(self.nfrags):
             for nj, j in enumerate(self.frag_conn[i]):
-                if j>i:
+                if j > i:
                     atom_pair = self.frag_conn_atoms[i][nj]
-                    fbond = [self._mol.atypes[atom_pair[0]]+"_"+self.fraglist[i], self._mol.atypes[atom_pair[1]]+"_"+self.fraglist[j]]
+                    fbond = [
+                        self._mol.atypes[atom_pair[0]] + "_" + self.fraglist[i],
+                        self._mol.atypes[atom_pair[1]] + "_" + self.fraglist[j],
+                    ]
                     fbond.sort()
                     fbond = ":".join(fbond)
                     if not fbond in self.frag_bond_types.keys():
@@ -152,7 +167,7 @@ class fragments:
                         ft = self.fraglist[f]
                     else:
                         ft = self.rev_fraglist[f]
-                    self._mol.atypes[i] += "_"+ft
+                    self._mol.atypes[i] += "_" + ft
         return
 
     @timer("make_frag_conn")
@@ -177,22 +192,23 @@ class fragments:
             atom_map = self.frag_atoms
         else:
             atom_map = None
-        self.frag_graph = self._mol.graph.util_graph(self.fraglist, self.frag_conn, vtypes2=vtypes2, atom_map=atom_map)
+        self.frag_graph = self._mol.graph.util_graph(
+            self.fraglist, self.frag_conn, vtypes2=vtypes2, atom_map=atom_map
+        )
         # DEBUG here just for debug reasons
-        #self._mol.graph.plot_graph("frag_conn", g=self.frag_graph)
+        # self._mol.graph.plot_graph("frag_conn", g=self.frag_graph)
         return self.frag_graph
 
     def add_frag_graph(self, fgname="base"):
         self.fgraphs[fgname] = self.make_frag_graph(add_atom_map=True)
         return
-        
+
     def plot_frag_graph(self, fname, **kwargs):
         self._mol.graph.plot_graph(fname, g=self.frag_graph, **kwargs)
         return
 
-
     # depreceated .. in grag_graph we make a second vtypes2 with the "phenyl_like" species
-    def upgrade(self, se, rep, rep_n = None):
+    def upgrade(self, se, rep, rep_n=None):
         """
         upgrades the vertex labels in a frag graph
         :Parameters:
@@ -204,7 +220,7 @@ class fragments:
         assert hasattr(self, "frag_graph")
         nreplaced = 0
         for v in self.frag_graph.vertices():
-            if self.frag_graph.vp.type[v] == se: 
+            if self.frag_graph.vp.type[v] == se:
                 self.frag_graph.vp.type[v] = rep
                 nreplaced += 1
                 if rep_n is not None:
@@ -212,24 +228,22 @@ class fragments:
                         return
         return
 
-
     def frags2atoms(self, frags):
         # HINT (RS) ... use atom_map and get it directly
         # TODO improve speed
-        #assert type(frags) == list
+        # assert type(frags) == list
         idx = []
         for i in range(self._mol.natoms):
             if self._mol.fragnumbers[i] in frags:
                 idx.append(i)
         return idx
 
-
     ######## fgraphs methods  ##################################
-    # 
+    #
     # the following methods operate on fragment graphs in the fgraphs dictionary
     #
     # the intrinsically rely on the availability of graphtools and the graph addon
-    # 
+    #
 
     def merge_frags(self, source, target, mergelist, newfrag):
         """merge frags in merge list into one
@@ -281,7 +295,7 @@ class fragments:
                     # now we can make a new vertex with that info and store it for removing the obsolete vertices in the end
                     nv = g.add_vertex()
                     new_vertices.append(nv)
-                    g.vp.type[nv] = newfrag # new vertex type
+                    g.vp.type[nv] = newfrag  # new vertex type
                     # generate a combined atom_map
                     namap = []
                     for f in new_frag:
@@ -293,13 +307,13 @@ class fragments:
                     # remember frags/vertices to be deleted
                     merged_frag += new_frag
         # done with adding new merged vertices ..now remove all obsolete ones in one shot
-        g.remove_vertex(merged_frag) 
+        g.remove_vertex(merged_frag)
         g.shrink_to_fit()
         # store in the dictionary and return the new graph
         self.fgraphs[target] = g
         return g
- 
-    def remove_dangling_frags(self, source, target, ignore = []):
+
+    def remove_dangling_frags(self, source, target, ignore=[]):
         """remove all frags which dangling arms (kcore = 1)
 
         Args:
@@ -321,7 +335,7 @@ class fragments:
         ng.set_vertex_filter(kfilt)
         ng.purge_vertices()
         self.fgraphs[target] = ng
-        return ng 
+        return ng
 
     def remove_bridge_frags(self, source, target, ignore=[]):
         """remove all frags with CN=2 just bridging
@@ -331,11 +345,11 @@ class fragments:
 
         """
         ng = self.fgraphs[source].copy()
-        skip_vertices = [] # ignore those already checked
-        remove_vert =   [] # remove these in the end
+        skip_vertices = []  # ignore those already checked
+        remove_vert = []  # remove these in the end
         for v in ng.vertices():
             if v not in skip_vertices:
-                if (v.out_degree() == 2) and (ng.vp.type[v] not in ignore) :
+                if (v.out_degree() == 2) and (ng.vp.type[v] not in ignore):
                     # print ("remove vert %d with type %s" % (v, ng.vp.type[v]))
                     remove_vert.append(v)
                     neighb = list(v.all_neighbors())
@@ -346,19 +360,21 @@ class fragments:
                             nv = neighb[d]
                             if (nv.out_degree() == 2) and (ng.vp.type[nv] not in ignore):
                                 # yes, this is another vertex to be deleted
-                                if nv > v: skip_vertices.append(nv)
+                                if nv > v:
+                                    skip_vertices.append(nv)
                                 remove_vert.append(nv)
                                 # which is the next next vertex?
                                 for nnv in nv.all_neighbors():
-                                    if nnv != v: neighb[d] = nnv
+                                    if nnv != v:
+                                        neighb[d] = nnv
                             else:
                                 stop = True
                     # connect neighb
-                    #print ("connecting %s" % str(neighb))
+                    # print ("connecting %s" % str(neighb))
                     ng.add_edge(neighb[0], neighb[1])
         # finally remove all vertices that have to go (edges go along with them)
-        #print ("remove")
-        #print (remove_vert)
+        # print ("remove")
+        # print (remove_vert)
         ng.remove_vertex(remove_vert)
         ng.shrink_to_fit()
         self.fgraphs[target] = ng
@@ -373,12 +389,12 @@ class fragments:
 
         """
         ng = self.fgraphs[source].copy()
-        remove_vert =   [] # remove these in the end
+        remove_vert = []  # remove these in the end
         for v in ng.vertices():
             if ng.vp.type[v] == rtype:
                 remove_vert.append(v)
-                neighb = list(v.all_neighbors()) # we need to connect all neighbors with each other
-                #print ("connecting %s" % str(neighb))
+                neighb = list(v.all_neighbors())  # we need to connect all neighbors with each other
+                # print ("connecting %s" % str(neighb))
                 for e in combinations(neighb, 2):
                     ng.add_edge(*e)
         ng.remove_vertex(remove_vert)
@@ -401,12 +417,12 @@ class fragments:
         ng.remove_vertex(remove_vert)
         ng.shrink_to_fit()
         self.fgraphs[target] = ng
-        return ng 
+        return ng
 
     def report_graph(self, name):
         g = self.fgraphs[name]
         for v in g.vertices():
-            print ("vertex %d (%s) with CN %d" % (v, g.vp.type[v], v.out_degree()))
+            print("vertex %d (%s) with CN %d" % (v, g.vp.type[v], v.out_degree()))
 
     # keep order by default ... does it speed up without?
     def find_subgraph(self, name, subg, keep_order=True):
@@ -458,13 +474,14 @@ class fragments:
         # compute the xyz positions of the vertices from the fragments atom_maps
         mxyz = self._mol.get_xyz()
         self._mol.set_real_mass()
-        mmass = np.array(self._mol.get_mass()) # make a numpy array from the list to allow index lookup
-        xyz = np.zeros([fg.num_vertices(),3], dtype="float64")
+        mmass = np.array(
+            self._mol.get_mass()
+        )  # make a numpy array from the list to allow index lookup
+        xyz = np.zeros([fg.num_vertices(), 3], dtype="float64")
         for v in fg.vertices():
             am = list(fg.vp.atom_map[v])
             fxyz = mxyz[am]
             fmass = mmass[am]
-            com = (fxyz*fmass[:,np.newaxis]).sum(axis=0)/fmass.sum()
+            com = (fxyz * fmass[:, np.newaxis]).sum(axis=0) / fmass.sum()
             xyz[int(v)] = com
         return xyz
-

@@ -6,6 +6,7 @@ import logging
 
 logger = logging.getLogger("molsys.transformer")
 
+
 def to_pymatgen(mol):
     """
     Creates a pymatgen structure object from a mol object
@@ -20,7 +21,7 @@ def to_pymatgen(mol):
     latt = mg.core.Lattice.from_parameters(*mol.get_cellparams())
     elems = mol.get_elems()
     nelems = []
-    for e in elems: nelems.append(e.title())
+    for e in elems:
+        nelems.append(e.title())
     structure = mg.core.Structure(latt, nelems, mol.get_frac_xyz())
     return structure
-

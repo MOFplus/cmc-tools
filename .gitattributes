@@ -1,0 +1,4 @@
+tests/* linguist-vendored
+doc/* linguist-documentation
+*.arc linguist-detectable=false
+.git_archival.txt export-subst

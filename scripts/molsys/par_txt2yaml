@@ -1,0 +1,244 @@
+#!/usr/bin/env python3
+"""Convert old text-format .par and .fpar files to the new YAML format (ruamel.yaml).
+
+Usage: par_txt2yaml input.par|input.fpar [output.par]
+
+The default output name is <input without extension>_yaml.par. Use it together
+with the (unchanged) .ric file, e.g. m.ff.read(par_fname=..., ric_fname=...).
+
+.fpar files (fit parameter files) contain $variables instead of numbers and a
+"variables" block with one line per variable:
+
+    name  value  range_min  range_max  lower_bound  upper_bound
+
+In the YAML file each parameter that refers to a variable gets an entry in the
+"fit" block of its potential. The first occurrence of a variable carries range
+and bounds, later occurrences (cross terms) only the variable name, as written
+by ff.write(). The parameter value is the value from the variables block.
+Variables that are not used by any parameter are dropped (with a warning), as
+the old reader did. The fit metadata "azone" and "refsysname" have no place in
+the YAML format and are dropped (with a note).
+
+Parameter names are looked up from pylmps.lammps_pots -- the same registry
+used by the reader -- so this converter stays in sync automatically.
+"""
+
+import sys
+from ruamel.yaml import YAML
+from ruamel.yaml.comments import CommentedMap, CommentedSeq
+from pylmps import lammps_pots
+
+SECTION_MAP = {
+    "ang_type": "ang",
+    "bnd_type": "bnd",
+    "dih_type": "dih",
+    "vdwpr_type": "vdwpr",
+    "cha_type": "cha",
+    "chapr_type": "chapr",
+    "vdw_type": "vdw",
+    "oop_type": "oop",
+    "reapr_type": "reapr",
+}
+
+SECTIONS = ["bnd", "ang", "dih", "oop", "cha", "vdw", "chapr", "vdwpr", "reapr"]
+
+BOOL_KEYS = {"coreshell", "tailcorr"}
+
+
+def coerce(key, s):
+    if key in BOOL_KEYS:
+        return s.lower() in ("true", "1", "yes")
+    try:
+        return int(s)
+    except ValueError:
+        pass
+    try:
+        return float(s)
+    except ValueError:
+        pass
+    return s
+
+
+def flow(seq):
+    """a list that is dumped in flow style: [a, b]"""
+    s = CommentedSeq(seq)
+    s.fa.set_flow_style()
+    return s
+
+
+def read_variables(lines):
+    """read the variables block of an fpar file -> dict name -> (val, range, bounds)"""
+    variables = {}
+    for i, line in enumerate(lines):
+        tokens = line.split()
+        if len(tokens) == 2 and tokens[0] == "variables":
+            nvar = int(tokens[1])
+            for j in range(i + 1, i + 1 + nvar):
+                vt = lines[j].split()
+                if len(vt) != 6:
+                    raise ValueError("variables block, line %d: expected 'name value min max bound bound', got: %s"
+                                     % (j + 1, lines[j].strip()))
+                if vt[4] not in ("h", "i", "z") or vt[5] not in ("h", "i"):
+                    raise ValueError("variables block, line %d: bounds must be z/h/i and h/i, got: %s"
+                                     % (j + 1, lines[j].strip()))
+                variables[vt[0]] = (float(vt[1]), [float(vt[2]), float(vt[3])], [vt[4], vt[5]])
+            break
+    return variables
+
+
+def parse_par(path, lp):
+    with open(path) as f:
+        lines = f.readlines()
+
+    variables = read_variables(lines)
+    used_vars = set()
+    dropped = []
+
+    par = {}
+    settings = {}
+    sections = {s: {} for s in SECTIONS}
+
+    current_section = None
+    i = 0
+    while i < len(lines):
+        line = lines[i].strip()
+        i += 1
+
+        if not line or line.startswith("#"):
+            continue
+
+        tokens = line.split()
+
+        if tokens[0].upper() == "HASH:":
+            par["hash"] = tokens[1]
+            continue
+        # FF name: not part of the new format
+        if tokens[0] == "FF":
+            continue
+
+        # Section header: e.g. "ang_type 30"
+        if tokens[0] in SECTION_MAP:
+            current_section = SECTION_MAP[tokens[0]]
+            continue
+
+        # Special terminal blocks (fit metadata)
+        if tokens[0] in ("azone", "refsysname"):
+            dropped.append(tokens[0])
+            current_section = None
+            continue
+        if tokens[0] == "variables":
+            current_section = "variables"
+            continue
+        if current_section == "variables":
+            continue
+
+        if current_section is None:
+            if len(tokens) >= 2:
+                settings[tokens[0]] = coerce(tokens[0], tokens[1])
+            continue
+
+        # Section entry: index  pot_type  p1 p2 ...  # key_name
+        comment = ""
+        if "#" in line:
+            code_part, comment = line.split("#", 1)
+            comment = comment.strip()
+        else:
+            code_part = line
+
+        entry_tokens = code_part.split()
+        if len(entry_tokens) < 2:
+            continue
+
+        idx = int(entry_tokens[0])
+        pot = entry_tokens[1]
+
+        yaml_key = comment if comment else f"{pot}->unknown"
+
+        # Get named parameter keys from lammps_pots registry
+        param_names = lp.rics[current_section][pot].params
+        if len(entry_tokens) - 2 != len(param_names):
+            raise ValueError("%s: %s %s needs %d params %s, got %d: %s"
+                             % (path, current_section, pot, len(param_names), param_names,
+                                len(entry_tokens) - 2, line))
+
+        par_dict = {}
+        fit_dict = {}
+        for name, v in zip(param_names, entry_tokens[2:]):
+            if v.startswith("$"):
+                if v not in variables:
+                    raise ValueError("%s: variable %s is not defined in the variables block (%s)"
+                                     % (path, v, yaml_key))
+                val, vrange, vbounds = variables[v]
+                par_dict[name] = val
+                if v in used_vars:
+                    # reference to a variable defined before (e.g. cross terms)
+                    fit_dict[name] = CommentedMap({"var": v})
+                else:
+                    fit_dict[name] = CommentedMap({"var": v, "range": flow(vrange), "bounds": flow(vbounds)})
+                    used_vars.add(v)
+                fit_dict[name].fa.set_flow_style()
+            else:
+                par_dict[name] = float(v)
+
+        entry = {
+            "ric": idx,
+            "pot": pot,
+            "par": par_dict,
+        }
+        if fit_dict:
+            entry["fit"] = fit_dict
+        sections[current_section][yaml_key] = entry
+
+    unused = [v for v in variables if v not in used_vars]
+    if unused:
+        print("WARNING: %d variables of the variables block are not used by any parameter and are dropped: %s"
+              % (len(unused), " ".join(unused)))
+    if dropped:
+        print("NOTE: fit metadata not stored in the YAML format, dropped: %s" % ", ".join(dropped))
+    if variables:
+        print("fit variables: %d (as fit entries in the par file)" % len(used_vars))
+
+    par["version"] = 1.0
+    par["settings"] = settings
+    for sec in SECTIONS:
+        par[sec] = sections[sec]
+    par["topoqeq"] = {}
+
+    return par
+
+
+def write_yaml(data, path):
+    yaml = YAML()
+    yaml.default_flow_style = False
+    yaml.width = 4096
+    yaml.indent(mapping=4, sequence=4, offset=2)
+    with open(path, "w") as f:
+        yaml.dump(data, f)
+
+
+def main():
+    if len(sys.argv) < 2:
+        print(f"Usage: {sys.argv[0]} input.par|input.fpar [output.par]")
+        sys.exit(1)
+
+    in_path = sys.argv[1]
+    if len(sys.argv) >= 3:
+        out_path = sys.argv[2]
+    else:
+        base = in_path
+        for ext in (".fpar", ".par"):
+            if in_path.endswith(ext):
+                base = in_path[: -len(ext)]
+                break
+        out_path = base + "_yaml.par"
+
+    lp = lammps_pots.lpots()
+    lammps_pots.register_defaults(lp)
+
+    data = parse_par(in_path, lp)
+    write_yaml(data, out_path)
+    print(f"Written: {out_path}")
+
+
+if __name__ == "__main__":
+    main()

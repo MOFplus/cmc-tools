@@ -1,7 +1,8 @@
 import numpy
 import string
 
-def read(mol, f, delimiter=','):
+
+def read(mol, f, delimiter=","):
     """
     Routine, which reads a plain file
     :Parameters:
@@ -10,20 +11,19 @@ def read(mol, f, delimiter=','):
         -delimiter=',' (str): coordinate delimiter
     """
     ### read check ###
-    try:
-        f.readline ### do nothing
-    except AttributeError:
-        raise IOError("%s is not readable" % f)
+    f = open(f)
     ### read func ###
     splits = f.read().splitlines()
     xyz = [s.split(delimiter) for s in splits]
     mol.natoms = len(xyz)
-    mol.xyz = numpy.array(xyz, dtype='float')
-    mol.elems = ["x"]*mol.natoms
-    mol.atypes = ["0"]*mol.natoms
+    mol.xyz = numpy.array(xyz, dtype="float")
+    mol.elems = ["x"] * mol.natoms
+    mol.atypes = ["0"] * mol.natoms
     mol.set_empty_conn()
     mol.set_nofrags()
+    f.close()
     return
+
 
 def write(mol, f):
     """
@@ -33,11 +33,9 @@ def write(mol, f):
         -f (obj) : file object or writable object
     """
     ### write check ###
-    try:
-        f.write ### do nothing
-    except AttributeError:
-        raise IOError("%s is not writable" % f)
+    f = open(f, "w")
     ### write func ###
     for i in range(mol.natoms):
-        f.write("%12.6f %12.6f %12.6f\n" % (mol.xyz[i,0], mol.xyz[i,1], mol.xyz[i,2]))
+        f.write("%12.6f %12.6f %12.6f\n" % (mol.xyz[i, 0], mol.xyz[i, 1], mol.xyz[i, 2]))
+    f.close()
     return

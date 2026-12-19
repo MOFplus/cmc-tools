@@ -2,20 +2,22 @@ import sys
 import os
 import glob
 
+
 def isatty():
     """
     Returs True if tty is not supported and file is connected to a tty device
     """
-    return hasattr(sys.stdout, 'isatty') and sys.stdout.isatty()
+    return hasattr(sys.stdout, "isatty") and sys.stdout.isatty()
+
 
 def supports_color():
     """
     Returns True if terminal supports color, False otherwise
     """
-    supported = 'ANSICON' in os.environ or \
-        sys.platform not in ['Pocket PC', "win32"]
+    supported = "ANSICON" in os.environ or sys.platform not in ["Pocket PC", "win32"]
     # both conditions must hold
     return supported and isatty()
+
 
 def _makedirs(folder):
     """
@@ -27,7 +29,8 @@ def _makedirs(folder):
         os.makedirs(folder)
     except OSError:
         pass
-    return folder # convenience return
+    return folder  # convenience return
+
 
 def _checkrundir(path):
     """Check if numbered basename directory in folder exists; create a new one.
@@ -43,9 +46,9 @@ def _checkrundir(path):
     # find directories
     globs = glob.glob("%s%s[0-9]*_%s%s" % (folder, os.sep, basename, os.sep))
     # split removing basename
-    splits = [''.join(g.split("_%s%s" % (basename,os.sep))[:-1]) for g in globs]
+    splits = ["".join(g.split("_%s%s" % (basename, os.sep))[:-1]) for g in globs]
     # split removing folder
-    splits = [''.join(s.split("%s%s" % (folder, os.sep))[-1]) for s in splits]
+    splits = ["".join(s.split("%s%s" % (folder, os.sep))[-1]) for s in splits]
     ints = []
     # only integers are stored
     for split in splits:
@@ -54,9 +57,9 @@ def _checkrundir(path):
             ints.append(i)
         except ValueError:
             pass
-    if ints: # if at least one directory with an index is found, increase max
+    if ints:  # if at least one directory with an index is found, increase max
         inew = max(ints) + 1
-    else: # take 0
+    else:  # take 0
         inew = 0
     # create new directory
     # N.B.: now os.makedirs cannot raise OSError since the directory is new

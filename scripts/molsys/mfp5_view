@@ -1,0 +1,118 @@
+#! /usr/bin/env python3
+
+#
+#          mfp5_view
+#
+#   new interactive interactive mfp5 file analysis
+
+# should eventually replace mfp5
+
+import argparse
+from pathlib import Path
+from h5py import File
+
+parser = argparse.ArgumentParser(description="View and manipulate mfp5 files")
+parser.add_argument("name", type=str, help="mfp5 file to work with")
+parser.add_argument("-l", "--list", action="store_true", help="List the stages in the mfp5 file")
+parser.add_argument(
+    "-c",
+    "--copy",
+    type=str,
+    metavar="TARGET_MFP5",
+    help="Copy system info and restart data from stage to a new mfp5 file",
+)
+parser.add_argument("-s", "--stage", type=str, help="Stage from which to copy the restart data")
+parser.add_argument("-m", "--mfpx", type=str, metavar="MFPX_FILE", help="extract restart ")
+parser.add_argument(
+    "-t",
+    "--traj",
+    type=int,
+    default=None,
+    const=1,
+    nargs="?",
+    metavar="STRIDE",
+    help="also extract trajectory data when copying to new mfp5 (with optional stride)",
+)
+
+args = parser.parse_args()
+mfp5name = Path(args.name)
+assert mfp5name.is_file(), f"mfp5 file {mfp5name} not found"
+
+if args.list:
+    with File(mfp5name, "r") as mfp5f:
+        print("Stages in mfp5 file:")
+        for stage in mfp5f:
+            if stage != "system":
+                print(f"  {stage}")
+    exit(0)
+
+# sanity checks
+if args.traj is not None:
+    assert args.copy, "--traj can only be used when copying to a new mfp5 file with --copy"
+
+if args.copy:
+    assert args.stage, "Must specify stage with --stage when copying to a new mfp5 file"
+    src_stage = args.stage
+    with File(mfp5name, "r") as mfp5f:
+        assert src_stage in mfp5f, f"Stage {src_stage} not found in mfp5 file {mfp5name}"
+        # open the target mfp5 file
+        with File(args.copy, "w") as trgf:
+            print(
+                "Copying system and restart data from stage",
+                src_stage,
+                "to new mfp5 file",
+                args.copy,
+            )
+            # copy the root file attributes
+            for k in mfp5f.attrs:
+                trgf.attrs[k] = mfp5f.attrs[k]
+            # copy the system Group
+            ssystem = mfp5f["system"]
+            mfp5f.copy(ssystem, trgf, "system")
+            # copy the restart group of the stage
+            sstage = mfp5f[src_stage]
+            tstage = trgf.create_group(src_stage)
+            mfp5f.copy(sstage["restart"], tstage, "restart")
+            # TODO copy the stage attributes
+            if args.traj is not None:
+                print("Also copying trajectory data with stride", args.traj)
+                if args.traj == 1:
+                    mfp5f.copy(sstage["traj"], tstage, "traj")
+                else:
+                    # need to copy with stride
+                    strided_traj = tstage.create_group("traj")
+                    straj = sstage["traj"]
+                    for a in straj.attrs:
+                        strided_traj.attrs[a] = straj.attrs[a]
+                    # the frame interval in MD steps is "nstep": an attribute of the traj group
+                    # in older files (tstep = MD timestep in ps, unchanged by striding), an
+                    # attribute of each dataset in files written by the current pylmps
+                    group_nstep = "nstep" in straj.attrs
+                    if group_nstep:
+                        strided_traj.attrs["nstep"] = straj.attrs["nstep"] * args.traj
+                    for k in straj:
+                        src = straj[k]
+                        dset = strided_traj.create_dataset(k, data=src[:: args.traj])
+                        for a in src.attrs:
+                            dset.attrs[a] = src.attrs[a]
+                        if not group_nstep and "nstep" in src.attrs:
+                            dset.attrs["nstep"] = src.attrs["nstep"] * args.traj
+    exit(0)
+
+
+if args.mfpx:
+    assert args.stage, "Must specify stage with --stage when extracting to mfpx file"
+    src_stage = args.stage
+    mfpxname = Path(args.mfpx)
+    assert not mfpxname.exists(), f"mfpx file {mfpxname} already exists"
+    with File(mfp5name, "r") as mfp5f:
+        assert src_stage in mfp5f, f"Stage {src_stage} not found in mfp5 file {mfp5name}"
+    # we can clsoe mfp5f here already becasue all we need is to check if the stage exists. then we use molsys to extract
+    print("Extracting restart data from stage", src_stage, "to mfpx file", args.mfpx)
+    import molsys
+
+    m = molsys.mol.from_mfp5(mfp5name, src_stage, traj=False)
+    m.ff.write(mfpxname.stem)
+    # badly write needs to get a string ... does not like a Pathlib Path TODO fix this
+    m.write(str(mfpxname))
+    exit(0)

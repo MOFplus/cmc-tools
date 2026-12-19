@@ -61,14 +61,13 @@ vdwpr = ""
 
 chapr = ""
 
-desc = {"bnd": bnd,
-        "ang": ang,
-        "dih": dih,
-        "oop": oop,
-        "cha": cha,
-        "vdw": vdw,
-        "vdwpr": vdwpr,
-        "chapr": chapr
-        }
-
-
+desc = {
+    "bnd": bnd,
+    "ang": ang,
+    "dih": dih,
+    "oop": oop,
+    "cha": cha,
+    "vdw": vdw,
+    "vdwpr": vdwpr,
+    "chapr": chapr,
+}

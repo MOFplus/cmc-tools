@@ -16,16 +16,16 @@ from molsys.util.uff import UFFAssign
 # 1. Read in coordinates
 #
 fcoord = sys.argv[1]
-fcoord_type = fcoord.split('.')[-1]
+fcoord_type = fcoord.split(".")[-1]
 
 m = molsys.mol()
-m.read(fcoord, ftype = fcoord_type)
-if fcoord_type == 'xyz':
+m.read(fcoord, ftype=fcoord_type)
+if fcoord_type == "xyz":
     thresh = 0.1
-    m.detect_conn(remove_duplicates = False, thresh=thresh)
+    m.detect_conn(remove_duplicates=False, thresh=thresh)
     m.set_nofrags()
 
-elif fcoord_type == 'mfpx':
+elif fcoord_type == "mfpx":
     m = molsys.mol.from_file(fcoord)
 
 else:
@@ -33,8 +33,7 @@ else:
     sys.exit()
 
 #
-# 2. Setup utilities (graph and ff gen) 
+# 2. Setup utilities (graph and ff gen)
 #
 uff = UFFAssign(m)
 uff.assign()
- 

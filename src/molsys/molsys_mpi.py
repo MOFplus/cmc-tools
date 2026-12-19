@@ -5,18 +5,17 @@ basic mpiobject
 
 @author: johannes
 """
-### overload print in parallel case (needs to be the first line) [RS] ###
-from __future__ import print_function
 
 import sys
 import _io
 
-    
+
 # load a global comm and general info on MPI for logger and other things
 # Note that all classes are derived from mpiobject and use theri own communicator
 #      which can be different from the world comm
 try:
     from mpi4py import MPI
+
     wcomm = MPI.COMM_WORLD
     rank = MPI.COMM_WORLD.Get_rank()
     size = MPI.COMM_WORLD.Get_size()
@@ -27,27 +26,16 @@ except ImportError as e:
     rank = 0
     err = e
 
-# overload print function in parallel case
-try:
-    import __builtin__
-except ImportError:
-    import builtins as __builtin__
-def print(*args, **kwargs):
-    if rank == 0:
-        return __builtin__.print(*args, **kwargs)
-    else:
-        return
-
-
 
 class mpiobject(object):
     """Basic class to handle parallel attributes
-    
+
     :Parameters:
     - mpi_comm(obj): Intracomm object for parallelization
     - out(str): output file name. If None: stdout
     """
-    def __init__(self, mpi_comm = None, out = None):
+
+    def __init__(self, mpi_comm=None, out=None):
         if mpi_comm is None:
             try:
                 self.mpi_comm = MPI.COMM_WORLD
@@ -64,14 +52,14 @@ class mpiobject(object):
         if out is None:
             self.out = sys.stdout
         elif type(out) == _io.TextIOWrapper:
-            assert out.mode == 'w'
+            assert out.mode == "w"
             self.out = out
         else:
             self.out = open(out, "w")
 
     def __delitem__(self, name):
         self.__delattr__(name)
-        return 
+        return
 
     def __getitem__(self, name):
         return self.__getattribute__(name)
@@ -80,11 +68,9 @@ class mpiobject(object):
         self.__setattr__(name, value)
         return
 
-    def pprint(self, *args, **kwargs):
-        """Parallel print function"""
+    def pprint(self, message):
         if self.is_master:
-            __builtin__.print(*args, file=self.out, **kwargs)
-            self.out.flush()
+            print(message)
 
     @property
     def is_master(self):
@@ -94,7 +80,6 @@ class mpiobject(object):
         False
         """
         return self.mpi_rank == 0
-
 
     def __getstate__(self):
         """Get state for pickle and pickle-based method (e.g. copy.deepcopy)
@@ -123,6 +108,6 @@ class mpiobject(object):
 
         N.B.: experimental for "out" != sys.stdout
         """
-        if stored_dict["out.name"] == '<stdout>':
+        if stored_dict["out.name"] == "<stdout>":
             stored_dict["out"] = sys.stdout
         self.__dict__ = stored_dict

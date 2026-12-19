@@ -5,21 +5,20 @@ from __future__ import print_function
 import numpy as np
 import copy
 
-#see also: https://stackoverflow.com/questions/23545404/should-i-use-a-descriptor-class-or-a-property-factory
+# see also: https://stackoverflow.com/questions/23545404/should-i-use-a-descriptor-class-or-a-property-factory
 
 
 def argsorted(seq, cmp=None, key=None, reverse=False, sort_flag=False):
     if key is None:
-        argsorted = sorted(
-            range(len(seq)), cmp=cmp, reverse=reverse,
-            key=seq.__getitem__)
+        argsorted = sorted(range(len(seq)), cmp=cmp, reverse=reverse, key=seq.__getitem__)
     else:
         argsorted = sorted(
-            range(len(seq)), cmp=cmp, reverse=reverse,
-            key=lambda x: key(seq.__getitem__(x)) )
+            range(len(seq)), cmp=cmp, reverse=reverse, key=lambda x: key(seq.__getitem__(x))
+        )
     if sort_flag:
         seq.sort(cmp=cmp, key=key, reverse=reverse)
     return argsorted
+
 
 class Property(list):
     def __init__(self, name, plen, ptype, default=-1):
@@ -31,19 +30,19 @@ class Property(list):
         return
 
     ### TBI [RA] ###
-    #def __add__(self):
+    # def __add__(self):
     #    return
-    #def __delitem__(self):
+    # def __delitem__(self):
     #    return
-    #def __delslice__(self):
+    # def __delslice__(self):
     #    return
-    #def __getitem__(self):
+    # def __getitem__(self):
     #    return
-    #def __getslice__(self):
+    # def __getslice__(self):
     #    return
-    #def __setitem__(self):
+    # def __setitem__(self):
     #    return
-    #def __setslice__(self):
+    # def __setslice__(self):
     #    return
 
     def __delitem__(self, index, update=True):
@@ -65,7 +64,7 @@ class Property(list):
 
     def __mul__(self, mul):
         new = copy.deepcopy(self)
-        new.extend(list(self)*(mul-1))
+        new.extend(list(self) * (mul - 1))
         return new
 
     def __iadd__(self, other):
@@ -73,7 +72,7 @@ class Property(list):
         return self
 
     def __imul__(self, mul):
-        self.extend(list(self)*(mul-1))
+        self.extend(list(self) * (mul - 1))
         return self
 
     def count(self, value=None):
@@ -95,14 +94,14 @@ class Property(list):
         if values is None:
             # fill missing values with default
             mlen = self.plen - len(self)
-            values = mlen*[self.default]
+            values = mlen * [self.default]
         else:
             mlen = len(values)
         list.extend(self, values)
         if update:
             self.plen += mlen
         return
-        
+
     def index(self, value=None):
         if value is None:
             # return first index of default

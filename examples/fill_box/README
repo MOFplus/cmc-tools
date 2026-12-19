@@ -1,0 +1,8 @@
+Packs 50 O2 molecules around one anisole molecule in a cubic box of 20 Ang with packmol
+(molecules addon, packmol is part of the pixi environment):
+
+    python pack.py
+
+anisole.xyz is an extended xyz file with the cell (Lattice=...); o2.xyz is a plain xyz file
+of the guest molecule. The connectivity of both is detected from the xyz coordinates. The
+result init.xyz (116 atoms) is the start structure of ../reaxff_comb_md.

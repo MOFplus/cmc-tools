@@ -2,9 +2,9 @@
 
 """
 
-       module to implement an addon feature: graphs using the graph_tool library
+module to implement an addon feature: graphs using the graph_tool library
 
-       NOTE: this is only imported by __init__.py if graph_tool is present
+NOTE: this is only imported by __init__.py if graph_tool is present
 
 """
 
@@ -22,10 +22,11 @@ from tqdm import tqdm
 import uuid
 
 import logging
+
 logger = logging.getLogger("molsys.graph")
 
-class graph(object):
 
+class graph(object):
     def __init__(self, mol):
         """
         instantiate a graph object which will be attached to the parent mol
@@ -40,17 +41,16 @@ class graph(object):
         self.molg.vp.molid = self.molg.new_vertex_property("int")
         # defaults
         self.moldg = None
-        self.bbg   = None
-        logger.debug("generated the graph addon")
+        self.bbg = None
         self.timer = Timer("graph addon")
         return
 
-    def make_graph(self, idx = None, rule = 1, hashes = True, omit_x=False):
+    def make_graph(self, idx=None, rule=1, hashes=True, omit_x=False):
         """generate a graph for the mol object (atoms should be typed)
 
         RUB RS 2024: revision of ff assignement .. improve speed of molg generation
                      use ctab to make graph in one shot
-                     do not allow idx != None 
+                     do not allow idx != None
 
         Args:
             idx (list of integer, optional): list of atoms to be converted, None means all. Defaults to None.
@@ -65,11 +65,14 @@ class graph(object):
         """
         # current revisison: i think we do not need specific indices ... so lets prevent this
         # if idx is None: idx = range(self._mol.natoms)
-        assert idx == None, "Making molgraphs with a subset of atoms is not possible .. if this is needed please reimplement"
-        self.molg.clear() # allways start from a fresh graph
+        assert idx == None, (
+            "Making molgraphs with a subset of atoms is not possible .. if this is needed please reimplement"
+        )
+        self.molg.clear()  # allways start from a fresh graph
         # now generate the entire graph from the ctab
         self.molg.add_vertex(n=self._mol.natoms)
-        self.molg.add_edge_list(self._mol.ctab)
+        # pconn_flag=False: with use_pconn get_conn_as_ctab would return (ctab, ptab)
+        self.molg.add_edge_list(self._mol.get_conn_as_ctab(pconn_flag=False))
         # add the atomid as a vertex property
         self.molg.vp.atomid = self.molg.new_vertex_property("int")
         self.molg.vp.atomid.a = np.arange(self._mol.natoms)
@@ -123,18 +126,21 @@ class graph(object):
         """
         assert hasattr(other, "molg"), "other is not a graph addon object"
         assert type(other.molg) == Graph, "other.molg is not a graph object"
-        maps = subgraph_isomorphism(self.molg, other.molg, vertex_label=(self.molg.vp.type, other.molg.vp.type))
+        maps = subgraph_isomorphism(
+            self.molg, other.molg, vertex_label=(self.molg.vp.type, other.molg.vp.type)
+        )
         return maps
 
-    def make_comp_graph(self, elem_list = ["c"], idx = None):
+    def make_comp_graph(self, elem_list=["c"], idx=None):
         """
-        Like make_graph this creates a graph for the mol object, but here we focus on a graph 
+        Like make_graph this creates a graph for the mol object, but here we focus on a graph
         for comparing molecular species in reactions. In the current graph we only look at the C-graph
 
         """
-        if idx is None: idx = range(self._mol.natoms)
+        if idx is None:
+            idx = range(self._mol.natoms)
         # now add vertices
-        self.vert2atom = []  
+        self.vert2atom = []
         ig = 0
         self.molg.clear()  # allways start from a fresh graph
         for i in idx:
@@ -153,12 +159,27 @@ class graph(object):
         for i in range(self.nvertices):
             ia = self.vert2atom[i]
             for ja in self._mol.conn[ia]:
-                if ja>=ia:   #we need a .le. here for those atoms/vertices connected to itself twice in different boxes
+                if (
+                    ja >= ia
+                ):  # we need a .le. here for those atoms/vertices connected to itself twice in different boxes
                     if ja in self.vert2atom:
-                        self.molg.add_edge(self.molg.vertex(i), self.molg.vertex(self.vert2atom.index(ja)))
+                        self.molg.add_edge(
+                            self.molg.vertex(i), self.molg.vertex(self.vert2atom.index(ja))
+                        )
         return
 
-    def plot_graph(self, fname, g = None, label=None, edge_label=None, size=1000, fsize=16, vsize=8, ptype = "pdf",method='arf'):
+    def plot_graph(
+        self,
+        fname,
+        g=None,
+        label=None,
+        edge_label=None,
+        size=1000,
+        fsize=16,
+        vsize=8,
+        ptype="pdf",
+        method="arf",
+    ):
         """
         plot the graph (needs more tuning options) [via **kwargs? RA]
 
@@ -173,9 +194,10 @@ class graph(object):
                        sfdp
                        random
         """
-        #GS TODO call plot_molgraph to do actual plotting
+        # GS TODO call plot_molgraph to do actual plotting
 
         import graph_tool.draw as gtd
+
         if g:
             draw_g = g
         else:
@@ -184,25 +206,43 @@ class graph(object):
             vlabel = label
         else:
             vlabel = "type"
-        g=draw_g
-        if method=='arf':
+        g = draw_g
+        if method == "arf":
             pos = gtd.arf_layout(draw_g, max_iter=0)
-        elif method=='frucht':
+        elif method == "frucht":
             pos = gtd.fruchterman_reingold_layout(draw_g, n_iter=1000)
-        elif method=='radtree':
+        elif method == "radtree":
             pos = gtd.radial_tree_layout(draw_g, draw_g.vertex(0))
-        elif method=='sfdp':
+        elif method == "sfdp":
             pos = gtd.sfdp_layout(draw_g)
-        elif method=='random':
+        elif method == "random":
             pos = gtd.random_layout(draw_g)
         else:
-            pos=None
-        gtd.graph_draw(draw_g,pos=pos, vertex_text=draw_g.vp[vlabel], vertex_font_size=fsize, vertex_size=vsize, \
-            output_size=(size, size), output=fname+"."+ptype, bg_color=[1,1,1,1])
+            pos = None
+        gtd.graph_draw(
+            draw_g,
+            pos=pos,
+            vertex_text=draw_g.vp[vlabel],
+            vertex_font_size=fsize,
+            vertex_size=vsize,
+            output_size=(size, size),
+            output=fname + "." + ptype,
+            bg_color=[1, 1, 1, 1],
+        )
         return
 
     @staticmethod
-    def plot_mol_graph(fname, g, label=None, edge_label=None, size=500, fsize=10, vsize=8, ptype = "pdf",method='sfdp'):
+    def plot_mol_graph(
+        fname,
+        g,
+        label=None,
+        edge_label=None,
+        size=500,
+        fsize=10,
+        vsize=8,
+        ptype="pdf",
+        method="sfdp",
+    ):
         """
         plot the graph (needs more tuning options) [via **kwargs? RA]
 
@@ -218,6 +258,7 @@ class graph(object):
                        random
         """
         import graph_tool.draw as gtd
+
         if label:
             vlabel = label
         else:
@@ -225,24 +266,34 @@ class graph(object):
 
         draw_g = g
 
-        if method=='arf':
+        if method == "arf":
             pos = gtd.arf_layout(draw_g, max_iter=0)
-        elif method=='frucht':
+        elif method == "frucht":
             pos = gtd.fruchterman_reingold_layout(draw_g, n_iter=1000)
-        elif method=='radtree':
+        elif method == "radtree":
             pos = gtd.radial_tree_layout(draw_g, draw_g.vertex(0))
-        elif method=='sfdp':
+        elif method == "sfdp":
             pos = gtd.sfdp_layout(draw_g)
-        elif method=='random':
+        elif method == "random":
             pos = gtd.random_layout(draw_g)
         else:
-            pos=None
-        gtd.graph_draw(draw_g,pos=pos, vertex_text=draw_g.vp[vlabel], vertex_font_size=fsize, vertex_size=vsize, \
-            output_size=(size, size), output=fname+"."+ptype, bg_color=[1,1,1,1])
+            pos = None
+        gtd.graph_draw(
+            draw_g,
+            pos=pos,
+            vertex_text=draw_g.vp[vlabel],
+            vertex_font_size=fsize,
+            vertex_size=vsize,
+            output_size=(size, size),
+            output=fname + "." + ptype,
+            bg_color=[1, 1, 1, 1],
+        )
         return
 
     @staticmethod
-    def find_subgraph(graph, subg, graph_property = None, subg_property = None, N=0, verbose=False, keep_order=False):
+    def find_subgraph(
+        graph, subg, graph_property=None, subg_property=None, N=0, verbose=False, keep_order=False
+    ):
         """
         use graph_tools subgraph_isomorphism tool to find substructures
 
@@ -271,12 +322,12 @@ class graph(object):
             subs_orderd = []
             i = 0
             if verbose:
-                print ("Searching for unique subgraphs")
+                print("Searching for unique subgraphs")
             for m in maps:
-                if i%100 == 0 and verbose:
-                    print (f"\r processed {i+1} subgraphs", end="")
+                if i % 100 == 0 and verbose:
+                    print(f"\r processed {i + 1} subgraphs", end="")
                 i += 1
-                m = tuple(m) 
+                m = tuple(m)
                 sm = frozenset(m)
                 if keep_order:
                     if sm not in subs:
@@ -298,7 +349,6 @@ class graph(object):
     def get_kcore(graph):
         return kcore_decomposition(graph).get_array()
 
-
     def find_sub(self, subg, N=0, verbose=False, keep_order=False):
         """
         use graph_tools subgraph_isomorphism tool to find substructures
@@ -316,7 +366,7 @@ class graph(object):
 
     def check_sub(self, subg):
         """check if subg found in self.graph
-        
+
         Args:
             subg (mol.graph objects): subgraph to be tested
         """
@@ -325,9 +375,8 @@ class graph(object):
             return True
         else:
             return False
-        
 
-    def find_fragment(self, frag,add_hydrogen=False):
+    def find_fragment(self, frag, add_hydrogen=False):
         """
         find a complete fragment (including the hydrogen atoms not included in the graph)
         Note that the fragment found can be different from the fragment by the number of hydrogen atoms!!
@@ -359,28 +408,28 @@ class graph(object):
                     for ca in self._mol.conn[a]:
                         if self._mol.elems[ca] == "h":
                             fh.append(ca)
-            f.extend(fh)            
+            f.extend(fh)
             frags.append(f)
         return frags
 
-    def util_graph(self, vertices, conn, atom_map=None, vtypes2 = None):
+    def util_graph(self, vertices, conn, atom_map=None, vtypes2=None):
         """generates a fragment or atom graph
 
         Args:
             vertices (list of strings): vertex identifier
-            conn (list of lists): connectivity 
+            conn (list of lists): connectivity
             atom_map (list of list of ints, optional): atoms mapped by this vertex. Defaults to None.
             vtypes2 (list of strings, optional): alternative vertex identifiers. Defaults to None.
 
         Returns:
-            graph: graph object    
-        
+            graph: graph object
+
         RS: this is currently just a helper function that produces the graph and returns it.
             we could consider to store this graph with a name in the graph addon
 
         """
         if vtypes2 is not None:
-            assert len(vtypes2)==len(vertices)
+            assert len(vtypes2) == len(vertices)
         if atom_map is not None:
             assert len(atom_map) == len(vertices)
         g = Graph(directed=False)
@@ -400,7 +449,7 @@ class graph(object):
         # now add edges ...
         for i, v in enumerate(vertices):
             for j in conn[i]:
-                if j>=i:
+                if j >= i:
                     g.add_edge(g.vertex(i), g.vertex(j))
         return g
 
@@ -416,7 +465,7 @@ class graph(object):
         filter = self.molg.new_vertex_property("bool")
         filter.set_value(False)
         for i in idx:
-            filter[self.molg.vertex(i)]=True
+            filter[self.molg.vertex(i)] = True
         self.molg.set_vertex_filter(filter)
         return
 
@@ -424,7 +473,7 @@ class graph(object):
         self.molg.clear_filters()
         return
 
-    def get_components(self, fidx= None):
+    def get_components(self, fidx=None):
         """Get all the components aka molecules from the atomic graph
 
         it adds a property map molid to the graph
@@ -434,12 +483,79 @@ class graph(object):
 
         """
         if fidx is not None:
-            # filter 
+            # filter
             self.filter_graph(fidx)
         label_components(self.molg, vprop=self.molg.vp.molid)
-        ncomp = max(self.molg.vp.molid.a)+1
+        comp = self.molg.vp.molid.a
+        ncomp = int(max(comp)) + 1
         if fidx is not None:
             self.unfilter_graph()
-        comp = list(self.molg.vp.molid.a)
         return ncomp, comp
+
+
+    @staticmethod
+    def is_equal(molg1, molg2, use_fast_check=False):
+        """helper function to identify if two molecular graphs are equal or not
+
+        Args:
+            molg1 (molecular graph): molecular graph to be compared to molg2
+            molg2 (molecular graph): molecular graph to be compared to molg1
+            use_fast_check (bool): will enforce a fast check based on the similarity rather than a graph isomorphisim
+
+        TBI: (feature request by RS) return a mapping if equal (one mapping .. not all)
+
+        Return:
+            bool
+        """
+        error_code = 0
+        if use_fast_check:
+            similarity = graph_tool.topology.similarity(molg1, molg2)
+            is_equal = similarity > 0.99
+        else:
+            try:
+                e1 = molg1.get_edges()
+                e2 = molg2.get_edges()
+                if e1.shape[0] > 0 and e2.shape[0] > 0:
+                    # quick exist?
+                    vert1 = molg1.get_vertices()
+                    vert2 = molg2.get_vertices()
+                    if len(vert1) != len(vert2) or len(e1) != len(e2):
+                        is_equal = False
+                        return is_equal, error_code
+                    masterg = Graph(molg2)
+                    masterg.add_vertex()
+                    vertex_maps = graph_tool.topology.subgraph_isomorphism(
+                        molg1,
+                        masterg,
+                        max_n=0,
+                        vertex_label=(molg1.vp.type, masterg.vp.type),
+                        edge_label=None,
+                        induced=False,
+                        subgraph=True,
+                        generator=False,
+                    )
+                    is_equal = len(vertex_maps) > 0
+                    if is_equal:
+                        for vi, vj in zip(molg1.vertices(), vertex_maps[0]):
+                            if molg1.vp.type[vi] != molg2.vp.type[vj]:
+                                is_equal = False
+                                break
+                else:
+                    # We don't have any edges...
+                    # compare vertices
+                    vert1 = molg1.get_vertices()
+                    vert2 = molg2.get_vertices()
+                    if len(vert1) != len(vert2):
+                        is_equal = False
+                        return is_equal, error_code
+                    is_equal = True
+                    for v1, v2 in zip(vert1, vert2):
+                        if molg1.vp.type[v1] != molg2.vp.type[v2]:
+                            is_equal = False
+                            break
+            except:
+                print("An error occured during the graph comparison")
+                is_equal = False
+                error_code = 1
+        return is_equal, error_code
 

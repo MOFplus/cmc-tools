@@ -9,14 +9,14 @@ it should be useful for testing the senitivity wrt to atom ordering
 
 """
 
-
 import sys
 import molsys
 import random
 import numpy as np
 
+
 def scramble_atoms(min):
-    m = min.clone()
+    m = min.copy()
     imap = np.random.permutation(m.natoms)
     # xyz
     xyz = m.get_xyz()
@@ -47,19 +47,8 @@ def scramble_atoms(min):
     return m
 
 
-
-
-
-
-
-
-
 if __name__ == "__main__":
     name = sys.argv[1]
     m = molsys.mol.from_file(name + ".mfpx")
     mout = scramble_atoms(m)
     mout.write(name + "_scrambled.mfpx")
-
-
-
-

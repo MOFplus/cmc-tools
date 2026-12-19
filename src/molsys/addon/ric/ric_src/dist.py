@@ -4,8 +4,9 @@ import numpy as np
 import numpy.linalg as npl
 from .base import _Base
 
+
 class Distance(_Base):
-  """
+    """
     Distance
 
     A--B
@@ -24,72 +25,70 @@ class Distance(_Base):
 
     >>> g = Group([1,2,4])
     >>> d = Distance([g,3])
-  """
-
-  def __init__(self, points):
-
-    # Call ric._Base.__init__
-    super(self.__class__, self).__init__(points)
-
-    # Check the number of points
-    if len(self.points) != 2:
-      raise Exception('Wrong number of points')
-
-  def evaluate(self, cart_coords, hmat=None):
-    """
-      Compute the value of the distance.
-
-      Parameters
-      ----------
-      cart_coords: (N, 3) array
-                   Atomic positions in Cartesian coordinates, where N is the
-                   number of atoms in the system.
-
-      Return
-      ------
-      distance: float
-                Distance in the same unit as *cart_coords*.
     """
 
-    # Get a vectors between the two points
-    a = self.get_vectors([[0,1]], cart_coords, hmat)
+    def __init__(self, points):
+        # Call ric._Base.__init__
+        super(self.__class__, self).__init__(points)
 
-    # Compute the distance
-    distance = npl.norm(a)
+        # Check the number of points
+        if len(self.points) != 2:
+            raise Exception("Wrong number of points")
 
-    return distance
+    def evaluate(self, cart_coords, hmat=None):
+        """
+        Compute the value of the distance.
 
-  def project(self, cart_coords, hmat=None):
-    """
-      Evaluate the projection vector to the atomic components.
+        Parameters
+        ----------
+        cart_coords: (N, 3) array
+                     Atomic positions in Cartesian coordinates, where N is the
+                     number of atoms in the system.
 
-      Parameters
-      ----------
-      cart_coords: (N, 3) array
-                   Atomic positions in Cartesian coordinates, where N is the
-                   number of atoms in the system.
+        Return
+        ------
+        distance: float
+                  Distance in the same unit as *cart_coords*.
+        """
 
-      Return
-      ------
-      projection: (3*N,) array
-                  Projection vector, where N is the number of atoms in
-                  the system.
-    """
+        # Get a vectors between the two points
+        a = self.get_vectors([[0, 1]], cart_coords, hmat)
 
-    # Get a vector between the two points
-    a = self.get_vectors([[1,0]], cart_coords, hmat)
+        # Compute the distance
+        distance = npl.norm(a)
 
-    # Compute point vectors
-    vectors = np.empty((2,3), dtype=np.float64)
-    vectors[0] = a/npl.norm(a)
-    vectors[1] = -vectors[0]
+        return distance
 
-    # Project the point vectors to atomic components
-    projections = self.project_points(vectors, cart_coords, hmat)
+    def project(self, cart_coords, hmat=None):
+        """
+        Evaluate the projection vector to the atomic components.
 
-    return projections
+        Parameters
+        ----------
+        cart_coords: (N, 3) array
+                     Atomic positions in Cartesian coordinates, where N is the
+                     number of atoms in the system.
+
+        Return
+        ------
+        projection: (3*N,) array
+                    Projection vector, where N is the number of atoms in
+                    the system.
+        """
+
+        # Get a vector between the two points
+        a = self.get_vectors([[1, 0]], cart_coords, hmat)
+
+        # Compute point vectors
+        vectors = np.empty((2, 3), dtype=np.float64)
+        vectors[0] = a / npl.norm(a)
+        vectors[1] = -vectors[0]
+
+        # Project the point vectors to atomic components
+        projections = self.project_points(vectors, cart_coords, hmat)
+
+        return projections
 
 
-if __name__ == '__main__':
-  pass
-
+if __name__ == "__main__":
+    pass

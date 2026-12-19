@@ -1,0 +1,16 @@
+Short ReaxFF MD with pylmps: anisole in O2 at 2000 K (start structure init.xyz from
+../fill_box). Run with:
+
+    python run.py
+
+Two stages are run and stored in reax.mfp5:
+  heat    500 steps NVT with the Berendsen thermostat (startup with random velocities)
+  sample  5000 steps NVT with the Nose-Hoover thermostat, trajectory (xyz) written
+
+Both stages are very short, for illustration only (about 15 s on one core). The ReaxFF
+time step is 0.1 fs. The parameters are read from ffield.reax.cho in the directory
+$REAXFF_FILES (the LAMMPS potentials directory, see the installation guide); the name is
+set with setup(reaxff=...).
+
+For ReaxFF runs, reax.mfp5 also contains the bond tables (traj/bondtab, traj/bondord).
+oviewer shows the trajectory; switch on "Show spheres" since the file has no fixed bonds.

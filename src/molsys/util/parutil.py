@@ -1,4 +1,5 @@
 from mpi4py import MPI
+
 comm = MPI.COMM_WORLD
 rank = comm.Get_rank()
 size = comm.Get_size()
@@ -18,10 +19,13 @@ def init(iterable):
     iterable = scatter(iterable)
     return iterable
 
+
 def finish(iterable, barrier=True):
     iterable = bcast(gather(iterable))
-    if barrier: comm.Barrier()
+    if barrier:
+        comm.Barrier()
     return iterable
+
 
 def scatter(iterable):
     """Scatter iterable as chunks to the cores.
@@ -29,20 +33,21 @@ def scatter(iterable):
     iterable = comm.scatter(chop(iterable))
     return iterable
 
+
 def gather(iterable, keep_order=True, keep_type=True):
     iterable = comm.gather(iterable)
     if rank == 0:
         itertype = type(iterable)
-        iterable = sum(iterable,[])
+        iterable = sum(iterable, [])
         if keep_order:
             natural = range(len(iterable))
             mixed = chop(natural)
             try:
-                mixed = sum(mixed,[])
+                mixed = sum(mixed, [])
             except TypeError:
                 ### list elements are generators!
                 mixed = [list(i) for i in mixed]
-                mixed = sum(mixed,[])
+                mixed = sum(mixed, [])
             order = np.argsort(mixed)
             iterable = np.array(iterable)[order]
             if keep_type == True:
@@ -52,9 +57,11 @@ def gather(iterable, keep_order=True, keep_type=True):
                     raise NotImplementedError("NOT TESTED")
     return iterable
 
+
 def bcast(iterable):
     iterable = comm.bcast(iterable)
     return iterable
+
 
 def chop(iterable):
     """Chop an iterable into (quasi)-equally long chunks.

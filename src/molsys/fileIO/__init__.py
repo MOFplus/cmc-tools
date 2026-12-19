@@ -1,3 +1,3 @@
 from . import formats
 
-__all__ = ['formats']
+__all__ = ["formats"]

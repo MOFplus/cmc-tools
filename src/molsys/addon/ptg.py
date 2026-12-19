@@ -7,7 +7,7 @@
         pymatgen.symmetry.analyzer,
         pymatgen.core.operations
     which are on turn based on a bunch of published or well-known algorithms.
-    
+
     Copyright (c) Pymatgen Development Team.
     Distributed under the terms of the MIT License.
 
@@ -26,8 +26,10 @@ from math import pi
 import copy
 
 import logging
+
 logger = logging.getLogger("molsys.ptg")
 logger.setLevel(logging.INFO)
+
 
 def find_in_coord_list(coord_list, coord, atol=1e-8):
     """
@@ -47,7 +49,9 @@ def find_in_coord_list(coord_list, coord, atol=1e-8):
     diff = np.array(coord_list) - np.array(coord)[None, :]
     return np.where(np.all(np.abs(diff) < atol, axis=1))[0]
 
+
 ################################################################################
+
 
 class SymmOp(object):
     """
@@ -80,8 +84,8 @@ class SymmOp(object):
 
     @staticmethod
     def from_rotation_and_translation(
-            rotation_matrix=((1, 0, 0), (0, 1, 0), (0, 0, 1)),
-            translation_vec=(0, 0, 0), tol=0.1):
+        rotation_matrix=((1, 0, 0), (0, 1, 0), (0, 0, 1)), translation_vec=(0, 0, 0), tol=0.1
+    ):
         """
         Creates a symmetry operation from a rotation matrix and a translation
         vector.
@@ -99,16 +103,14 @@ class SymmOp(object):
         if rotation_matrix.shape != (3, 3):
             raise ValueError("Rotation Matrix must be a 3x3 numpy array.")
         if translation_vec.shape != (3,):
-            raise ValueError("Translation vector must be a rank 1 numpy array "
-                             "with 3 elements.")
+            raise ValueError("Translation vector must be a rank 1 numpy array with 3 elements.")
         affine_matrix = np.eye(4)
         affine_matrix[0:3][:, 0:3] = rotation_matrix
         affine_matrix[0:3][:, 3] = translation_vec
         return SymmOp(affine_matrix, tol)
 
     def __eq__(self, other):
-        return np.allclose(self.affine_matrix, other.affine_matrix,
-                           atol=self.tol)
+        return np.allclose(self.affine_matrix, other.affine_matrix, atol=self.tol)
 
     def __hash__(self):
         return 7
@@ -117,8 +119,12 @@ class SymmOp(object):
         return self.__str__()
 
     def __str__(self):
-        output = ["Rot:", str(self.affine_matrix[0:3][:, 0:3]), "tau",
-                  str(self.affine_matrix[0:3][:, 3])]
+        output = [
+            "Rot:",
+            str(self.affine_matrix[0:3][:, 0:3]),
+            "tau",
+            str(self.affine_matrix[0:3][:, 3]),
+        ]
         return "\n".join(output)
 
     def operate(self, point):
@@ -145,8 +151,7 @@ class SymmOp(object):
             Numpy array of coordinates after operation
         """
         points = np.array(points)
-        affine_points = np.concatenate(
-            [points, np.ones(points.shape[:-1] + (1,))], axis=-1)
+        affine_points = np.concatenate([points, np.ones(points.shape[:-1] + (1,))], axis=-1)
         return np.inner(affine_points, self.affine_matrix)[..., :-1]
 
     def apply_rotation_only(self, vector):
@@ -175,9 +180,9 @@ class SymmOp(object):
         assert all([i == 3 for i in dim])
         # Build einstein sum string
         lc = string.ascii_lowercase
-        indices = lc[:rank], lc[rank:2 * rank]
-        einsum_string = ','.join([a + i for a, i in zip(*indices)])
-        einsum_string += ',{}->{}'.format(*indices[::-1])
+        indices = lc[:rank], lc[rank : 2 * rank]
+        einsum_string = ",".join([a + i for a, i in zip(*indices)])
+        einsum_string += ",{}->{}".format(*indices[::-1])
         einsum_args = [self.rotation_matrix] * rank + [tensor]
 
         return np.einsum(einsum_string, *einsum_args)
@@ -231,8 +236,9 @@ class SymmOp(object):
         return SymmOp(invr)
 
     @staticmethod
-    def from_axis_angle_and_translation(axis, angle, angle_in_radians=False,
-                                        translation_vec=(0, 0, 0)):
+    def from_axis_angle_and_translation(
+        axis, angle, angle_in_radians=False, translation_vec=(0, 0, 0)
+    ):
         """
         Generates a SymmOp for a rotation about a given axis plus translation.
 
@@ -309,26 +315,36 @@ class SymmOp(object):
         m11 = (u2 + (v2 + w2) * cos_t) / l2
         m12 = (u * v * (1 - cos_t) - w * l * sin_t) / l2
         m13 = (u * w * (1 - cos_t) + v * l * sin_t) / l2
-        m14 = (a * (v2 + w2) - u * (b * v + c * w) +
-               (u * (b * v + c * w) - a * (v2 + w2)) * cos_t +
-               (b * w - c * v) * l * sin_t) / l2
+        m14 = (
+            a * (v2 + w2)
+            - u * (b * v + c * w)
+            + (u * (b * v + c * w) - a * (v2 + w2)) * cos_t
+            + (b * w - c * v) * l * sin_t
+        ) / l2
 
         m21 = (u * v * (1 - cos_t) + w * l * sin_t) / l2
         m22 = (v2 + (u2 + w2) * cos_t) / l2
         m23 = (v * w * (1 - cos_t) - u * l * sin_t) / l2
-        m24 = (b * (u2 + w2) - v * (a * u + c * w) +
-               (v * (a * u + c * w) - b * (u2 + w2)) * cos_t +
-               (c * u - a * w) * l * sin_t) / l2
+        m24 = (
+            b * (u2 + w2)
+            - v * (a * u + c * w)
+            + (v * (a * u + c * w) - b * (u2 + w2)) * cos_t
+            + (c * u - a * w) * l * sin_t
+        ) / l2
 
         m31 = (u * w * (1 - cos_t) - v * l * sin_t) / l2
         m32 = (v * w * (1 - cos_t) + u * l * sin_t) / l2
         m33 = (w2 + (u2 + v2) * cos_t) / l2
-        m34 = (c * (u2 + v2) - w * (a * u + b * v) +
-               (w * (a * u + b * v) - c * (u2 + v2)) * cos_t +
-               (a * v - b * u) * l * sin_t) / l2
+        m34 = (
+            c * (u2 + v2)
+            - w * (a * u + b * v)
+            + (w * (a * u + b * v) - c * (u2 + v2)) * cos_t
+            + (a * v - b * u) * l * sin_t
+        ) / l2
 
-        return SymmOp([[m11, m12, m13, m14], [m21, m22, m23, m24],
-                       [m31, m32, m33, m34], [0, 0, 0, 1]])
+        return SymmOp(
+            [[m11, m12, m13, m14], [m21, m22, m23, m24], [m31, m32, m33, m34], [0, 0, 0, 1]]
+        )
 
     @staticmethod
     def reflection(normal, origin=(0, 0, 0)):
@@ -352,18 +368,16 @@ class SymmOp(object):
         translation = np.eye(4)
         translation[0:3, 3] = -np.array(origin)
 
-        xx = 1 - 2 * u ** 2
-        yy = 1 - 2 * v ** 2
-        zz = 1 - 2 * w ** 2
+        xx = 1 - 2 * u**2
+        yy = 1 - 2 * v**2
+        zz = 1 - 2 * w**2
         xy = -2 * u * v
         xz = -2 * u * w
         yz = -2 * v * w
-        mirror_mat = [[xx, xy, xz, 0], [xy, yy, yz, 0], [xz, yz, zz, 0],
-                      [0, 0, 0, 1]]
+        mirror_mat = [[xx, xy, xz, 0], [xy, yy, yz, 0], [xz, yz, zz, 0], [0, 0, 0, 1]]
 
         if np.linalg.norm(origin) > 1e-6:
-            mirror_mat = np.dot(np.linalg.inv(translation),
-                                np.dot(mirror_mat, translation))
+            mirror_mat = np.dot(np.linalg.inv(translation), np.dot(mirror_mat, translation))
         return SymmOp(mirror_mat)
 
     @staticmethod
@@ -403,9 +417,12 @@ class SymmOp(object):
         return SymmOp(m)
 
     def as_dict(self):
-        d = {"@module": self.__class__.__module__,
-             "@class": self.__class__.__name__,
-             "matrix": self.affine_matrix.tolist(), "tolerance": self.tol}
+        d = {
+            "@module": self.__class__.__module__,
+            "@class": self.__class__.__name__,
+            "matrix": self.affine_matrix.tolist(),
+            "tolerance": self.tol,
+        }
         return d
 
     def as_xyz_string(self):
@@ -413,15 +430,16 @@ class SymmOp(object):
         Returns a string of the form 'x, y, z', '-x, -y, z',
         '-y+1/2, x+1/2, z+1/2', etc. Only works for integer rotation matrices
         """
-        xyz = ['x', 'y', 'z']
+        xyz = ["x", "y", "z"]
         strings = []
 
         # test for invalid rotation matrix
-        if not np.all(np.isclose(self.rotation_matrix,
-                                 np.round(self.rotation_matrix))):
-            warnings.warn('Rotation matrix should be integer')
+        if not np.all(np.isclose(self.rotation_matrix, np.round(self.rotation_matrix))):
+            warnings.warn("Rotation matrix should be integer")
 
-        return transformation_to_string(self.rotation_matrix, translation_vec=self.translation_vector, delim=", ")
+        return transformation_to_string(
+            self.rotation_matrix, translation_vec=self.translation_vector, delim=", "
+        )
 
     @staticmethod
     def from_xyz_string(xyz_string):
@@ -442,15 +460,19 @@ class SymmOp(object):
             for m in re_rot.finditer(tok):
                 factor = -1 if m.group(1) == "-" else 1
                 if m.group(2) != "":
-                    factor *= float(m.group(2)) / float(m.group(3)) \
-                        if m.group(3) != "" else float(m.group(2))
+                    factor *= (
+                        float(m.group(2)) / float(m.group(3))
+                        if m.group(3) != ""
+                        else float(m.group(2))
+                    )
                 j = ord(m.group(4)) - 120
                 rot_matrix[i, j] = factor
             # build the translation vector
             for m in re_trans.finditer(tok):
                 factor = -1 if m.group(1) == "-" else 1
-                num = float(m.group(2)) / float(m.group(3)) \
-                    if m.group(3) != "" else float(m.group(2))
+                num = (
+                    float(m.group(2)) / float(m.group(3)) if m.group(3) != "" else float(m.group(2))
+                )
                 trans[i] = num * factor
         return SymmOp.from_rotation_and_translation(rot_matrix, trans)
 
@@ -458,9 +480,11 @@ class SymmOp(object):
     def from_dict(cls, d):
         return cls(d["matrix"], d["tolerance"])
 
+
 ################################################################################
 
-class ptg: # formerly known as PointGroupAnalyzer
+
+class ptg:  # formerly known as PointGroupAnalyzer
     """
     A class to analyze the point group of a molecule. The general outline of
     the algorithm is as follows:
@@ -483,10 +507,10 @@ class ptg: # formerly known as PointGroupAnalyzer
 
         Schoenflies symbol of the detected point group.
     """
+
     inversion_op = SymmOp.inversion()
 
-    def __init__(self, mol, tolerance=0.3, eigen_tolerance=0.01,
-                 matrix_tol=0.1):
+    def __init__(self, mol, tolerance=0.3, eigen_tolerance=0.01, matrix_tol=0.1):
         """
         The default settings are usually sufficient.
 
@@ -525,8 +549,7 @@ class ptg: # formerly known as PointGroupAnalyzer
                 c = self.cmol.xyz[i]
                 wt = self.cmol.amass[i]
                 for i in range(3):
-                    inertia_tensor[i, i] += wt * (c[(i + 1) % 3] ** 2
-                                                  + c[(i + 2) % 3] ** 2)
+                    inertia_tensor[i, i] += wt * (c[(i + 1) % 3] ** 2 + c[(i + 2) % 3] ** 2)
                 for i, j in [(0, 1), (1, 2), (0, 2)]:
                     inertia_tensor[i, j] += -wt * c[i] * c[j]
                     inertia_tensor[j, i] += -wt * c[j] * c[i]
@@ -540,11 +563,13 @@ class ptg: # formerly known as PointGroupAnalyzer
             self.principal_axes = eigvecs.T
             self.eigvals = eigvals
             v1, v2, v3 = eigvals
-            eig_zero = abs(v1 * v2 * v3) < self.eig_tol ** 3
-            eig_all_same = abs(v1 - v2) < self.eig_tol and abs(
-                v1 - v3) < self.eig_tol
-            eig_all_diff = abs(v1 - v2) > self.eig_tol and abs(
-                v1 - v3) > self.eig_tol and abs(v2 - v3) > self.eig_tol
+            eig_zero = abs(v1 * v2 * v3) < self.eig_tol**3
+            eig_all_same = abs(v1 - v2) < self.eig_tol and abs(v1 - v3) < self.eig_tol
+            eig_all_diff = (
+                abs(v1 - v2) > self.eig_tol
+                and abs(v1 - v3) > self.eig_tol
+                and abs(v2 - v3) > self.eig_tol
+            )
 
             self.rot_sym = []
             self.symmops = [SymmOp(np.eye(4))]
@@ -639,8 +664,7 @@ class ptg: # formerly known as PointGroupAnalyzer
         elif mirror_type == "v":
             self.sch_symbol += "v"
         elif mirror_type == "":
-            if self.is_valid_op(SymmOp.rotoreflection(main_axis,
-                                                      angle=180 / rot)):
+            if self.is_valid_op(SymmOp.rotoreflection(main_axis, angle=180 / rot)):
                 self.sch_symbol = "S{}".format(2 * rot)
 
     def _proc_dihedral(self):
@@ -812,8 +836,7 @@ class ptg: # formerly known as PointGroupAnalyzer
                 if not rot_present[2]:
                     test_axis = cc1 + cc2
                     if np.linalg.norm(test_axis) > self.tol:
-                        op = SymmOp.from_axis_angle_and_translation(test_axis,
-                                                                    180)
+                        op = SymmOp.from_axis_angle_and_translation(test_axis, 180)
                         rot_present[2] = self.is_valid_op(op)
                         if rot_present[2]:
                             self.symmops.append(op)
@@ -823,23 +846,20 @@ class ptg: # formerly known as PointGroupAnalyzer
             if np.linalg.norm(test_axis) > self.tol:
                 for r in (3, 4, 5):
                     if not rot_present[r]:
-                        op = SymmOp.from_axis_angle_and_translation(
-                            test_axis, 360 / r)
+                        op = SymmOp.from_axis_angle_and_translation(test_axis, 360 / r)
                         rot_present[r] = self.is_valid_op(op)
                         if rot_present[r]:
                             self.symmops.append(op)
                             self.rot_sym.append((test_axis, r))
                             break
-            if rot_present[2] and rot_present[3] and (
-                        rot_present[4] or rot_present[5]):
+            if rot_present[2] and rot_present[3] and (rot_present[4] or rot_present[5]):
                 break
 
     def get_pointgroup(self):
         """
         Returns a PointGroup object for the molecule.
         """
-        return pto(self.sch_symbol, self.symmops,
-                                    self.mat_tol)
+        return pto(self.sch_symbol, self.symmops, self.mat_tol)
 
     def setup_pointgroup(self):
         """
@@ -873,10 +893,7 @@ class ptg: # formerly known as PointGroupAnalyzer
         for i in range(self.cmol.natoms):
             ixyz = symmop.operate(xyz[i])
             ind = find_in_coord_list(xyz, ixyz, self.tol)
-            if not (
-                    len(ind) == 1 and
-                    self.cmol.elems[ind[0]] == self.cmol.elems[i]
-                ):
+            if not (len(ind) == 1 and self.cmol.elems[ind[0]] == self.cmol.elems[i]):
                 return False
         return True
 
@@ -902,12 +919,10 @@ class ptg: # formerly known as PointGroupAnalyzer
         """
         UNIT = np.eye(3)
         eq_sets, operations = defaultdict(set), defaultdict(dict)
-        symm_ops = [op.rotation_matrix
-                    for op in generate_full_symmops(self.symmops, self.tol)]
+        symm_ops = [op.rotation_matrix for op in generate_full_symmops(self.symmops, self.tol)]
 
         def get_clustered_indices():
-            indices = cluster_sites(self.cmol, self.tol,
-                                    give_only_index=True)
+            indices = cluster_sites(self.cmol, self.tol, give_only_index=True)
             out = list(indices[1].values())
             if indices[0] is not None:
                 out.append([indices[0]])
@@ -918,15 +933,12 @@ class ptg: # formerly known as PointGroupAnalyzer
             for i, reference in zip(index, sites):
                 for op in symm_ops:
                     rotated = np.dot(op, sites.T).T
-                    matched_indices = find_in_coord_list(rotated, reference,
-                                                         self.tol)
-                    matched_indices = {
-                        dict(enumerate(index))[i] for i in matched_indices}
+                    matched_indices = find_in_coord_list(rotated, reference, self.tol)
+                    matched_indices = {dict(enumerate(index))[i] for i in matched_indices}
                     eq_sets[i] |= matched_indices
 
                     if i not in operations:
-                        operations[i] = {j: op.T if j != i else UNIT
-                                         for j in matched_indices}
+                        operations[i] = {j: op.T if j != i else UNIT for j in matched_indices}
                     else:
                         for j in matched_indices:
                             if j not in operations[i]:
@@ -937,8 +949,7 @@ class ptg: # formerly known as PointGroupAnalyzer
                         elif i not in operations[j]:
                             operations[j][i] = op if j != i else UNIT
 
-        return {'eq_sets': eq_sets,
-                'sym_ops': operations}
+        return {"eq_sets": eq_sets, "sym_ops": operations}
 
     @staticmethod
     def _combine_eq_sets(eq_sets, operations):
@@ -964,8 +975,7 @@ class ptg: # formerly known as PointGroupAnalyzer
         UNIT = np.eye(3)
 
         def all_equivalent_atoms_of_i(i, eq_sets, ops):
-            """WORKS INPLACE on operations
-            """
+            """WORKS INPLACE on operations"""
             visited = set([i])
             tmp_eq_sets = {j: (eq_sets[j] - visited) for j in eq_sets[i]}
 
@@ -978,8 +988,7 @@ class ptg: # formerly known as PointGroupAnalyzer
                     for k in tmp_eq_sets[j]:
                         new_tmp_eq_sets[k] = eq_sets[k] - visited
                         if i not in ops[k]:
-                            ops[k][i] = (np.dot(ops[j][i], ops[k][j])
-                                         if k != i else UNIT)
+                            ops[k][i] = np.dot(ops[j][i], ops[k][j]) if k != i else UNIT
                         ops[i][k] = ops[k][i].T
                 tmp_eq_sets = new_tmp_eq_sets
             return visited, ops
@@ -996,8 +1005,7 @@ class ptg: # formerly known as PointGroupAnalyzer
 
         for k in to_be_deleted:
             eq_sets.pop(k, None)
-        return {'eq_sets': eq_sets,
-                'sym_ops': ops}
+        return {"eq_sets": eq_sets, "sym_ops": ops}
 
     def get_equivalent_atoms(self):
         """Returns sets of equivalent atoms with symmetry operations
@@ -1019,8 +1027,7 @@ class ptg: # formerly known as PointGroupAnalyzer
             that maps atom ``i`` unto ``j``.
         """
         eq = self._get_eq_sets()
-        return self._combine_eq_sets(eq['eq_sets'],
-                                     eq['sym_ops'])
+        return self._combine_eq_sets(eq["eq_sets"], eq["sym_ops"])
 
     def symmetrize_molecule(self):
         """Returns a symmetrized molecule
@@ -1053,7 +1060,7 @@ class ptg: # formerly known as PointGroupAnalyzer
             that maps atom ``i`` unto ``j``.
         """
         eq = self.get_equivalent_atoms()
-        eq_sets, ops = eq['eq_sets'], eq['sym_ops']
+        eq_sets, ops = eq["eq_sets"], eq["sym_ops"]
         xyz = self.cmol.xyz.copy()
         for i, eq_indices in eq_sets.items():
             for j in eq_indices:
@@ -1065,9 +1072,7 @@ class ptg: # formerly known as PointGroupAnalyzer
                 xyz[j] = np.dot(ops[i][j], xyz[i])
         m = copy.deepcopy(self.cmol)
         m.xyz = xyz
-        return {'sym_mol': m,
-                'eq_sets': eq_sets,
-                'sym_ops': ops}
+        return {"sym_mol": m, "eq_sets": eq_sets, "sym_ops": ops}
 
 
 def iterative_symmetrize(mol, max_n=10, tolerance=0.3, epsilon=1e-2):
@@ -1115,9 +1120,8 @@ def iterative_symmetrize(mol, max_n=10, tolerance=0.3, epsilon=1e-2):
         previous = new
         PTG = ptg(previous, tolerance=tolerance)
         eq = PTG.symmetrize_molecule()
-        new = eq['sym_mol']
-        finished = np.allclose(new.xyz, previous.xyz,
-                               atol=epsilon)
+        new = eq["sym_mol"]
+        finished = np.allclose(new.xyz, previous.xyz, atol=epsilon)
         n += 1
     return eq
 
@@ -1139,7 +1143,8 @@ def cluster_sites(mol, tol, give_only_index=False):
     # coordinate.
     dists = [[np.linalg.norm(mol.xyz[i]), 0] for i in range(mol.natoms)]
     import scipy.cluster as spcluster
-    f = spcluster.hierarchy.fclusterdata(dists, tol, criterion='distance')
+
+    f = spcluster.hierarchy.fclusterdata(dists, tol, criterion="distance")
     clustered_dists = defaultdict(list)
     for i in range(mol.natoms):
         clustered_dists[f[i]].append(dists[i])
@@ -1154,11 +1159,9 @@ def cluster_sites(mol, tol, give_only_index=False):
                 origin_site = mol.xyz[i]
         else:
             if give_only_index:
-                clustered_sites[
-                    (avg_dist[f[i]], mol.amass[i])].append(i)
+                clustered_sites[(avg_dist[f[i]], mol.amass[i])].append(i)
             else:
-                clustered_sites[
-                    (avg_dist[f[i]], mol.amass[i])].append(mol.xyz[i])
+                clustered_sites[(avg_dist[f[i]], mol.amass[i])].append(mol.xyz[i])
     return origin_site, clustered_sites
 
 
@@ -1180,8 +1183,7 @@ def generate_full_symmops(symmops, tol):
     # Gregory Butler. Fundamental Algorithms for Permutation Groups.
     # Lecture Notes in Computer Science (Book 559). Springer, 1991. page 15
     UNIT = np.eye(4)
-    generators = [op.affine_matrix for op in symmops
-                  if not np.allclose(op.affine_matrix, UNIT)]
+    generators = [op.affine_matrix for op in symmops if not np.allclose(op.affine_matrix, UNIT)]
     if not generators:
         # C1 symmetry breaks assumptions in the algorithm afterwards
         return symmops
@@ -1200,7 +1202,8 @@ def generate_full_symmops(symmops, tol):
             full.append(UNIT)
         return [SymmOp(op) for op in full]
 
-class pto(list): # formerly known as pto
+
+class pto(list):  # formerly known as pto
     """
     Defines a point group, which is essentially a sequence of symmetry
     operations.
@@ -1217,10 +1220,10 @@ class pto(list): # formerly known as pto
 
         Schoenflies symbol of the point group.
     """
+
     def __init__(self, sch_symbol, operations, tol=0.1):
         self.sch_symbol = sch_symbol
-        super(pto, self).__init__(
-            generate_full_symmops(operations, tol))
+        super(pto, self).__init__(generate_full_symmops(operations, tol))
 
     def __str__(self):
         return "%s(len=%d)" % (self.sch_symbol, len(self))

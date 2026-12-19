@@ -8,7 +8,3 @@ name = sys.argv[1]
 
 m = molsys.mol.from_file(name)
 thumbnail(m)
-
-
-
-

@@ -23,11 +23,5 @@ with tempfile.TemporaryDirectory() as tmpdir:
     e = pl.energy
     f = -pl.get_force()
     os.chdir(cwd)
-    pl.mol.write("gradient", ftype="turbo", gradient=f, energy=e, cycle = 1)
+    pl.mol.write("gradient", ftype="turbo", gradient=f, energy=e, cycle=1)
     pl.end()
-
-
-
-
-
-

@@ -1,6 +1,6 @@
 import molsys
 
-# Load molecule 
+# Load molecule
 m = molsys.mol.from_file("anisole.xyz")
 # load O2 to be filled in the box
 g1 = molsys.mol.from_file("o2.xyz")
@@ -10,4 +10,3 @@ m.addon("molecules")
 m.molecules.add_molecule(g1, 50, pack=True)
 # and finally write them to disk
 m.write("init.xyz")
-

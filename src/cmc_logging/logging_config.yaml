@@ -1,0 +1,64 @@
+# Logging configuration for cmc-tools, using Python's logging.config.dictConfig.
+# This file is loaded by cmc_logging (src/cmc_logging/__init__.py) on import, and can be adapted for debugging
+
+# currently only the modules pylmps and molsys are configured .. add more as needed
+# Note: the debug_file handler is set up with a placeholder filename, but in pylmps it is overridden to include the MPI rank (e.g. debug_rank0.log, debug_rank1.log, etc.) to avoid conflicts when running in parallel.
+#       since pylmps runs in parallel (not necessary in molsys)
+
+version: 1
+disable_existing_loggers: false
+
+formatters:
+  simple:
+    format: "%(name)-6s : %(message)s"
+  detailed:
+    format: "%(asctime)s | %(levelname)-8s | rank=%(mpi_rank)s | %(name)s:%(lineno)d | %(message)s"
+  detailed_yellow:
+    format: "\x1b[33;20m%(asctime)s | %(levelname)-8s | rank=%(mpi_rank)s | %(name)s:%(lineno)d | %(message)s\x1b[0m"
+
+filters:
+  info_only:
+    (): cmc_logging.InfoOnlyFilter
+  debug_only:
+    (): cmc_logging.DebugOnlyFilter
+
+handlers:
+  stdout:
+    class: logging.StreamHandler
+    level: INFO
+    formatter: simple
+    filters: [info_only] # INFO only, not WARNING and above
+    stream: ext://sys.stdout
+
+  stderr:
+    class: logging.StreamHandler
+    level: WARNING # goes to stderr, not INFO (filtered out by info_only)
+    formatter: detailed_yellow
+    stream: ext://sys.stderr
+
+  debug_file_molsys:
+    (): cmc_logging.LazyFileHandler # custom handler that lazily opens the file on first write
+    formatter: detailed
+    filename: debug_molsys.log
+
+  debug_file_pylmps:
+    (): cmc_logging.LazyFileHandler # custom handler that lazily opens the file on first write
+    formatter: detailed
+    filename: debug_pylmps.log # placeholder, overridden in pylmps to include MPI rank
+
+
+loggers:
+  molsys:
+    level: DEBUG
+    handlers: [stdout, stderr, debug_file_molsys]
+    propagate: false
+
+  pylmps:
+    level: DEBUG
+    handlers: [stdout, stderr, debug_file_pylmps]
+    propagate: false
+
+
+root:
+  level: WARNING
+  handlers: [stderr]

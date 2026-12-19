@@ -1,15 +1,14 @@
 Here we use the molecules addon to add 20 benzene molecules to a HKUST1 MOF.
 
-Note that the added molecule must be non-perioic and exactly one chemical molecule
+Note that the added molecule must be non-periodic and exactly one chemical molecule.
 
-Both MOF and guest have assigned forcefields. In this case also the FFs are merged.
+Both MOF and guest have assigned force fields (ric/par files). In this case also the FFs are merged.
 
-When packmol is installed and in the path (to be called on the shell with packmol < input) 
-then it is used to position the guest molecules
+packmol (part of the pixi environment, called on the shell as packmol < input) is used to
+position the guest molecules. The packing box follows the coordinates of the MOF: from 0 to
+the cell vectors, or centered at the origin as in hkust1.mfpx (fractional coordinates from
+-0.5 to +0.5, the old pydlpoly convention).
 
-Note: we use the pydlpoly convention with the origin of the system in the center of the unit cell.
-In other words fractional coords go from -0.5 to +0.5
+Run with: python hkust1_add_benzene.py
 
 RS
-
-

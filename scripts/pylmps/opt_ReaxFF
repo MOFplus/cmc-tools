@@ -1,4 +1,4 @@
-#!/usr/bin/env python3 
+#!/usr/bin/env python3
 
 # -*- coding: utf-8 -*-
 
@@ -12,7 +12,7 @@ import pylmps
 import molsys
 
 fname = sys.argv[1]
-name = fname.rsplit('.',1)[0]
+name = fname.rsplit(".", 1)[0]
 
 m = molsys.mol.from_file(fname)
 
@@ -21,8 +21,4 @@ pl.setup(local=True, mol=m, ff="ReaxFF", origin="center", bcond=0)
 
 pl.MIN(0.01)
 
-pl.write(name+'_opt.xyz')
-
-
-
-
+pl.write(name + "_opt.xyz")

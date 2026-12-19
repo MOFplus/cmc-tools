@@ -4,8 +4,9 @@ import numpy as np
 import numpy.linalg as npl
 from .base import _Base
 
+
 class Dihedral(_Base):
-  """
+    """
     Dihedral angle
 
     A       D
@@ -51,34 +52,33 @@ class Dihedral(_Base):
 
   """
 
-  def __init__(self, left, axis, right, ivals=[1,1]):
+    def __init__(self, left, axis, right, ivals=[1, 1]):
+        self._left = list(left)
+        self._axis = list(axis)
+        self._right = list(right)
+        self._ivals = list(ivals)
 
-    self._left  = list(left)
-    self._axis  = list(axis)
-    self._right = list(right)
-    self._ivals = list(ivals)
+        # Check the number of points and ivals
+        if len(self._left) < 1:
+            raise Exception("One or more point are need")
+        if len(self._axis) != 2:
+            raise Exception("Two points are need")
+        if len(self._right) < 1:
+            raise Exception("One or more point are need")
+        if len(self._ivals) != 2:
+            raise Exception('Two "ivals" are needed')
 
-    # Check the number of points and ivals
-    if len(self._left) < 1:
-      raise Exception('One or more point are need')
-    if len(self._axis) != 2:
-      raise Exception('Two points are need')
-    if len(self._right) < 1:
-      raise Exception('One or more point are need')
-    if len(self._ivals) != 2:
-      raise Exception('Two "ivals" are needed')
+        # Call ric._Base.__init__
+        points = self._left + self._axis + self._right
+        super(self.__class__, self).__init__(points)
 
-    # Call ric._Base.__init__
-    points = self._left + self._axis + self._right
-    super(self.__class__, self).__init__(points)
+        # Construct vector point indices
+        self._iaxis = (len(self._left), len(self._left) + 1)
+        self._ilefts = [(self._iaxis[0], i) for i in range(len(self._left))]
+        self._irights = [(self._iaxis[1], i) for i in range(len(self._left) + 2, len(points))]
 
-    # Construct vector point indices
-    self._iaxis   = (len(self._left), len(self._left)+1)
-    self._ilefts  = [(self._iaxis[0], i) for i in range(len(self._left))]
-    self._irights = [(self._iaxis[1], i) for i in range(len(self._left)+2,len(points))]
-
-  def evaluate(self, cart_coords, hmat=None, ivals=None):
-    """
+    def evaluate(self, cart_coords, hmat=None, ivals=None):
+        """
       Compute the value of the dihedral angle.
 
 #
@@ -126,90 +126,91 @@ class Dihedral(_Base):
     >>> v = d.evaluate(coords, ivals=[3,1]) # Compute 3--4--5--6 angle
     """
 
-    if not ivals is None:
-      self._ivals = list(ivals)
-      if len(self._ivals) != 2:
-        raise Exception('Two "ivals" are needed')
+        if not ivals is None:
+            self._ivals = list(ivals)
+            if len(self._ivals) != 2:
+                raise Exception('Two "ivals" are needed')
 
-    # Get dihedral axis and vectors
-    ivecs = [self._iaxis] + [(self._iaxis[0], self._ivals[0]-1),
-                             (self._iaxis[1], self._ivals[1]+len(self._left)+1)]
-    axis, v1, v2 = self.get_vectors(ivecs, cart_coords, hmat)
+        # Get dihedral axis and vectors
+        ivecs = [self._iaxis] + [
+            (self._iaxis[0], self._ivals[0] - 1),
+            (self._iaxis[1], self._ivals[1] + len(self._left) + 1),
+        ]
+        axis, v1, v2 = self.get_vectors(ivecs, cart_coords, hmat)
 
-    # Compute normal vectors
-    n1, n2 = np.cross(axis, v1), np.cross(axis, v2)
-    n1, n2 = n1/npl.norm(n1), n2/npl.norm(n2)
+        # Compute normal vectors
+        n1, n2 = np.cross(axis, v1), np.cross(axis, v2)
+        n1, n2 = n1 / npl.norm(n1), n2 / npl.norm(n2)
 
-    # Compute angle
-    angl = np.sum(n1*n2)
-    angl = np.fmin(np.fmax(-1,angl),1.)
-    angl = np.arccos(angl)
-    if np.sum(np.cross(n1, n2)*axis) > 0:
-      angl *= -1
+        # Compute angle
+        angl = np.sum(n1 * n2)
+        angl = np.fmin(np.fmax(-1, angl), 1.0)
+        angl = np.arccos(angl)
+        if np.sum(np.cross(n1, n2) * axis) > 0:
+            angl *= -1
 
-    return angl
+        return angl
 
-  def project(self, cart_coords, hmat=None):
-    """
-      Evaluate the projection vector to the atomic components.
+    def project(self, cart_coords, hmat=None):
+        """
+        Evaluate the projection vector to the atomic components.
 
-      Parameters
-      ----------
-      cart_coords: (N, 3) array
-                   Atomic positions in Cartesian coordinates, where N is the
-                   number of atoms in the system.
+        Parameters
+        ----------
+        cart_coords: (N, 3) array
+                     Atomic positions in Cartesian coordinates, where N is the
+                     number of atoms in the system.
 
-      Return
-      ------
-      projection: (3*N,) array
-                  Projection vector, where N is the number of atoms in
-                  the system.
-    """
-    # Get vectors between the points and the axis vector
-    ivecs = [self._iaxis]+self._ilefts+self._irights
-    vecs  = self.get_vectors(ivecs, cart_coords, hmat)
+        Return
+        ------
+        projection: (3*N,) array
+                    Projection vector, where N is the number of atoms in
+                    the system.
+        """
+        # Get vectors between the points and the axis vector
+        ivecs = [self._iaxis] + self._ilefts + self._irights
+        vecs = self.get_vectors(ivecs, cart_coords, hmat)
 
-    axis    = vecs[0]
-    d_axis  = npl.norm(axis)
-    axis   /= d_axis
+        axis = vecs[0]
+        d_axis = npl.norm(axis)
+        axis /= d_axis
 
-    left_vecs, right_vecs = vecs[1:len(self._ilefts)+1], vecs[len(self._ilefts)+1:]
+        left_vecs, right_vecs = vecs[1 : len(self._ilefts) + 1], vecs[len(self._ilefts) + 1 :]
 
-    # Compute point vectors
-    # TODO clean up and remove repetitive code!
-    vectors = np.zeros((len(self.points),3), dtype=np.float64)
+        # Compute point vectors
+        # TODO clean up and remove repetitive code!
+        vectors = np.zeros((len(self.points), 3), dtype=np.float64)
 
-    for ileft, vec in zip(self._ilefts,left_vecs):
-      d_vec  = npl.norm(vec)
-      vec   /= d_vec
-      dot    = np.sum(axis*vec)
+        for ileft, vec in zip(self._ilefts, left_vecs):
+            d_vec = npl.norm(vec)
+            vec /= d_vec
+            dot = np.sum(axis * vec)
 
-      n  = np.cross(axis, vec)/(d_vec*d_axis)
-      n /= (1. - dot**2)*len(self._ilefts)
+            n = np.cross(axis, vec) / (d_vec * d_axis)
+            n /= (1.0 - dot**2) * len(self._ilefts)
 
-      vectors[ileft[1]      ]  = n* d_axis
-      vectors[self._iaxis[0]] += n*(d_vec*dot - d_axis)
-      vectors[self._iaxis[1]] += n*(- d_vec*dot)
+            vectors[ileft[1]] = n * d_axis
+            vectors[self._iaxis[0]] += n * (d_vec * dot - d_axis)
+            vectors[self._iaxis[1]] += n * (-d_vec * dot)
 
-    axis *= -1
-    for iright, vec in zip(self._irights,right_vecs):
-      d_vec  = npl.norm(vec)
-      vec   /= d_vec
-      dot    = np.sum(axis*vec)
+        axis *= -1
+        for iright, vec in zip(self._irights, right_vecs):
+            d_vec = npl.norm(vec)
+            vec /= d_vec
+            dot = np.sum(axis * vec)
 
-      n  = np.cross(axis, vec)/(d_axis*d_vec)
-      n /= (1. - dot**2)*len(self._irights)
+            n = np.cross(axis, vec) / (d_axis * d_vec)
+            n /= (1.0 - dot**2) * len(self._irights)
 
-      vectors[iright[1]     ]  = n* d_axis
-      vectors[self._iaxis[1]] += n*(d_vec*dot - d_axis)
-      vectors[self._iaxis[0]] += n*(-d_vec*dot)
+            vectors[iright[1]] = n * d_axis
+            vectors[self._iaxis[1]] += n * (d_vec * dot - d_axis)
+            vectors[self._iaxis[0]] += n * (-d_vec * dot)
 
-    # Project the point vectors to atomic components
-    projections = self.project_points(vectors, cart_coords, hmat)
+        # Project the point vectors to atomic components
+        projections = self.project_points(vectors, cart_coords, hmat)
 
-    return projections
+        return projections
 
 
-if __name__ == '__main__':
-  pass
-
+if __name__ == "__main__":
+    pass

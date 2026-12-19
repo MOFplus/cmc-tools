@@ -28,5 +28,5 @@ class histogram(object):
     def write(self, path):
         with open(path, "w") as fd:
             fd.write("# value histogram\n")
-            for (i, data) in enumerate(self.data):
+            for i, data in enumerate(self.data):
                 fd.write("{} {}\n".format(i * self.dr + self.start, data))

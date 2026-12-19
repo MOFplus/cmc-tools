@@ -12,8 +12,8 @@ if len(sys.argv) == 3:
 
 name = sys.argv[1]
 if name == "all":
-    print ("fragmentizing all mfpx files in the current folder ... beware")
-    mollist = [x for x in os.listdir(".") if x.rsplit('.',1)[-1]=='mfpx']
+    print("fragmentizing all mfpx files in the current folder ... beware")
+    mollist = [x for x in os.listdir(".") if x.rsplit(".", 1)[-1] == "mfpx"]
 else:
     mollist = [name]
 
@@ -26,4 +26,3 @@ for name in mollist:
         at()
     frag(m, verbose=True)
     m.write(name)
-

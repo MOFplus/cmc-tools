@@ -9,23 +9,20 @@ square deviations to be used as ingredients to fittness values
 import numpy as np
 import copy
 
-from base import base
+from molsys.addon import base
 from .ric_src import RedIntCoords
 
 
-ricmapping = {"bnd": "str",
-        "ang": "ibe",
-        "oop": "obe",
-        "dih": "tor"}
+ricmapping = {"bnd": "str", "ang": "ibe", "oop": "obe", "dih": "tor"}
 
 
-class ric(base,RedIntCoords):
+class ric(base, RedIntCoords):
     """
     class to compute redundant internal coordinates (ric)
     by using the inherited ric module.
     """
-    
-    def __init__(self, mol, npproj = True):
+
+    def __init__(self, mol, npproj=True):
         """
         Init procedure, to setup the a ric instance.
         :Parameters:
@@ -33,73 +30,75 @@ class ric(base,RedIntCoords):
             - npproj(bool): use numpy to do invert and project (default)
         """
         base.__init__(self, mol)
-        ### check if ff is already initialized, else do
-        if hasattr(self._mol,"ff") == False:
+        # check if ff is already initialized, else do
+        if hasattr(self._mol, "ff") == False:
             self._mol.addon("ff")
             self._mol.ff.ric.find_rics()
         elif hasattr(self._mol.ff.ric, "bnd") == False:
             self._mol.ff.ric.find_rics()
-        ### init RedIntCoords
+        # init RedIntCoords
         RedIntCoords.__init__(self)
         if npproj == True:
             self.invert_b_matrix = self.invert_b_matrix_np
             self.project_hessian = self.project_hessian_np
-        self.val_dict = {"str": self.get_val_stretches,
-                "ibe": self.get_val_in_bends,
-                "obe": self.get_val_out_bends,
-                "lbe": self.get_val_lin_bends,
-                "tor": self.get_val_torsions,
-                "eck": self.get_val_eckarts,
-                "hes": self.get_ric_hessian}
+        self.val_dict = {
+            "str": self.get_val_stretches,
+            "ibe": self.get_val_in_bends,
+            "obe": self.get_val_out_bends,
+            "lbe": self.get_val_lin_bends,
+            "tor": self.get_val_torsions,
+            "eck": self.get_val_eckarts,
+            "hes": self.get_ric_hessian,
+        }
         return
 
-    def setup_rics(self, full = True, lindict={}):
+    def setup_rics(self, full=True, lindict={}):
         """
         Method to setup the rics for the given mol object.
         :Parameters:
             - full(bool): if full is equal to True the whole conn
             table is used to setup the rics, if False only those rics
             are used for which FF terms are used; defaults to True
-            - lindict(dict): dictionary holding information about 
-            the linear bends in the system. Keys are lists of 
+            - lindict(dict): dictionary holding information about
+            the linear bends in the system. Keys are lists of
             indices defining a linear angle and the value is the
             corresponding reference atom; defaults to {}
         """
         self._mol.ff.ric.compute_rics()
-        ### bonds
-        for i,r in enumerate(self._mol.ff.ric.bnd):
+        # bonds
+        for i, r in enumerate(self._mol.ff.ric.bnd):
             if full or r.used:
-                self.add_stretch(np.array(list(r))+1)
-        ### angles
-        for i,r in enumerate(self._mol.ff.ric.ang):
-            if abs(r.value-180.0) < 2.0:
-                r.lin = True                
+                self.add_stretch(np.array(list(r)) + 1)
+        # angles
+        for i, r in enumerate(self._mol.ff.ric.ang):
+            if abs(r.value - 180.0) < 2.0:
+                r.lin = True
             else:
                 r.lin = False
             if full or r.used:
                 if r.lin:
-                    #pass
+                    # pass
                     self.add_lin_bend_mod(r, lindict)
                 else:
-                    self.add_in_bend(np.array(list(r))+1)
-        ### oop
+                    self.add_in_bend(np.array(list(r)) + 1)
+        # oop
         for i, r in enumerate(self._mol.ff.ric.oop):
-            a,b,c,d = r
+            a, b, c, d = r
             if full or r.used:
-                self.add_out_bend(np.array([a,b,c,d])+1)
-                self.add_out_bend(np.array([a,c,b,d])+1)
-                self.add_out_bend(np.array([a,d,c,b])+1)
-        ### dihedrals
+                self.add_out_bend(np.array([a, b, c, d]) + 1)
+                self.add_out_bend(np.array([a, c, b, d]) + 1)
+                self.add_out_bend(np.array([a, d, c, b]) + 1)
+        # dihedrals
         # TODO so far no fragtors are available
         for i, r in enumerate(self._mol.ff.ric.dih):
             if full or r.used:
-                self.add_torsion(np.array(list(r))+1)
+                self.add_torsion(np.array(list(r)) + 1)
         self.add_eckart()
         self._mol.set_real_mass()
-        self.setup(masses = np.array(self._mol.get_mass()))
-#        self.report_rics("rics.dat")
+        self.setup(masses=np.array(self._mol.get_mass()))
+        #        self.report_rics("rics.dat")
         return
-    
+
     def add_lin_bend_mod(self, indices, lindict={}):
         """
         Method to add an linear bend
@@ -107,22 +106,23 @@ class ric(base,RedIntCoords):
             - indices: indices of the linear bend
         """
         if tuple(indices) in lindict.keys():
-            self.add_lin_bend(np.array(list(indices))+1, ref = lindict[tuple(indices)]+1)
-            self.pprint("Using atom %s for lin bend %s as reference" % (lindict[tuple(indices)], indices))
+            self.add_lin_bend(np.array(list(indices)) + 1, ref=lindict[tuple(indices)] + 1)
+            self.pprint(
+                "Using atom %s for lin bend %s as reference" % (lindict[tuple(indices)], indices)
+            )
         else:
-            if len(self._mol.conn[indices[0]])>1:
+            if len(self._mol.conn[indices[0]]) > 1:
                 lref = copy.copy(self._mol.conn[indices[0]])
                 lref.pop(lref.index(indices[1]))
-                self.add_lin_bend(np.array(list(indices))+1, ref = lref[0]+1)
+                self.add_lin_bend(np.array(list(indices)) + 1, ref=lref[0] + 1)
                 self.pprint("Using atom %s for lin bend %s as reference" % (lref[0], indices))
-            elif len(self._mol.conn[indices[2]])>1:
+            elif len(self._mol.conn[indices[2]]) > 1:
                 lref = copy.copy(self._mol.conn[indices[2]])
                 lref.pop(lref.index(indices[1]))
-                self.add_lin_bend(np.array(list(indices))+1, ref = lref[0]+1)
+                self.add_lin_bend(np.array(list(indices)) + 1, ref=lref[0] + 1)
                 self.pprint("Using atom %s for lin bend %s as reference" % (lref[0], indices))
             else:
                 raise ValueError("No reference atom found for linear bend %s" % indices)
-        
 
     @property
     def first_str(self):
@@ -136,59 +136,65 @@ class ric(base,RedIntCoords):
     def first_obe(self):
         return self.first_ibe + self.num_in_bend
 
+    # the order of the rows in the B-matrix is str, ibe, obe, lbe, tor, eck (see RedIntCoords.setup)
     @property
-    def first_tor(self):
+    def first_lbe(self):
         return self.first_obe + self.num_out_bend
 
     @property
-    def first_lbe(self):
-        return self.first_tor + self.num_torsion
+    def first_tor(self):
+        return self.first_lbe + self.num_lin_bend
 
     @property
     def all_rics(self):
-        return {"str": self._stretches,
-                "ibe": self._in_bends,
-                "obe": self._out_bends,
-                "tor": self.tor2dih(self._torsions),
-                "lbe": self._lin_bends}
+        return {
+            "str": self._stretches,
+            "ibe": self._in_bends,
+            "obe": self._out_bends,
+            "tor": self.tor2dih(self._torsions),
+            "lbe": self._lin_bends,
+        }
 
     @property
     def active_rics(self):
-        all    = self.all_rics
+        all = self.all_rics
         active = []
         for k in ["str", "ibe", "obe", "tor", "lbe"]:
-            if len(all[k]) > 0: active.append(k)
+            if len(all[k]) > 0:
+                active.append(k)
         return active
 
-    def map_ric(self, ric_type, ind, reversed = False):
+    def map_ric(self, ric_type, ind, reversed=False):
         """
         Method to map a given ric to the corresponding indices in the internal
         data structures.
         :Parameters:
-            - ric_type(str): the ric type, which hast to be either str, ibe, 
+            - ric_type(str): the ric type, which hast to be either str, ibe,
             obe, tor or lbe
             - ind(list): list of indices
         :Returns:
             - i(int): index in the local datastructure of the given ric_type
             - i_glob(int): index in the global datastructure of all rics
         """
-        mapper = {"str": (self._stretches, self.first_str),
-                "ibe": (self._in_bends, self.first_ibe),
-                "obe": (self._out_bends, self.first_obe),
-                "tor": (self._torsions, self.first_tor),
-                "lbe": (self._lin_bends, self.first_lbe)
-                }
-        if (ric_type == "tor") and (len(ind) != 12): ind = self.dih2tor(ind)
-        if mapper[ric_type][0].count(list(np.array(list(ind))+1)) != 0:
-            i = mapper[ric_type][0].index(list(np.array(list(ind))+1))
+        mapper = {
+            "str": (self._stretches, self.first_str),
+            "ibe": (self._in_bends, self.first_ibe),
+            "obe": (self._out_bends, self.first_obe),
+            "tor": (self._torsions, self.first_tor),
+            "lbe": (self._lin_bends, self.first_lbe),
+        }
+        if (ric_type == "tor") and (len(ind) != 12):
+            ind = self.dih2tor(ind)
+        if mapper[ric_type][0].count(list(np.array(list(ind)) + 1)) != 0:
+            i = mapper[ric_type][0].index(list(np.array(list(ind)) + 1))
             iglob = i + mapper[ric_type][1]
             return i, iglob
         elif reversed == False and ric_type in ["str", "ibe", "tor", "lbe"]:
-            return self.map_ric(ric_type, ind[::-1], reversed = True)
+            return self.map_ric(ric_type, ind[::-1], reversed=True)
         else:
             return None, None
-    
-    def dih2tor(self,ind):
+
+    def dih2tor(self, ind):
         """
         Method to translate a dihedral consisting of four atom indices
         to a torsion ric definition consisting of 12 indices
@@ -198,9 +204,10 @@ class ric(base,RedIntCoords):
             - tor(list): list of indices of the torsion
         """
         assert len(ind) == 4
-        mapping = [0,5,6,7]
-        new_ind = 12*[-1]
-        for i, idx in enumerate(ind): new_ind[mapping[i]] = idx
+        mapping = [0, 5, 6, 7]
+        new_ind = 12 * [-1]
+        for i, idx in enumerate(ind):
+            new_ind[mapping[i]] = idx
         return new_ind
 
     def tor2dih(self, ind):
@@ -211,13 +218,14 @@ class ric(base,RedIntCoords):
         :Returns:
             - dih(list): list of indices of the dihedral
         """
-        if len(ind) == 0: return np.array([])
-        if type(ind[0]) == int:
-            return np.array(ind)[0,5,6,7].tolist()
+        if len(ind) == 0:
+            return np.array([])
+        if np.ndim(ind) == 1:
+            return np.array(ind)[[0, 5, 6, 7]].tolist()
         else:
-            return np.array(ind)[:,[0,5,6,7]].tolist()
+            return np.array(ind)[:, [0, 5, 6, 7]].tolist()
 
-    def report_rics(self, file = None):
+    def report_rics(self, file=None):
         """
         Method to report the RICs which has been setup.
         :Parameters:
@@ -228,15 +236,14 @@ class ric(base,RedIntCoords):
         count = 0
         rics = self.all_rics
         for k in self.active_rics:
-            for i,r in enumerate(rics[k]):
-                buffer+= ("%4d %3d %5s " % (count,i,k)+len(r)*" %4d")  % tuple(r)+"\n"
+            for i, r in enumerate(rics[k]):
+                buffer += ("%4d %3d %5s " % (count, i, k) + len(r) * " %4d") % tuple(r) + "\n"
                 count += 1
         if file is None:
             print(buffer)
         else:
             with open(file, "w") as f:
                 f.write(buffer)
-
 
     def invert_b_matrix_np(self):
         """
@@ -266,12 +273,12 @@ class ric(base,RedIntCoords):
         # Invert B-matrix
         # TODO Add parameters controlling SVD convergence to avoid numerical
         # instabilities.
-        self._ric.bmat_inv = np.linalg.pinv(self._ric.bmat).T 
-#        rank, stat = _ric_build.bmat_invert(self._ric.bmat, self._ric.bmat_inv)
-    #    stat = self._ric.bmat_invert()
-#        assert stat == 0
+        self._ric.bmat_inv = np.linalg.pinv(self._ric.bmat).T
+        #        rank, stat = _ric_build.bmat_invert(self._ric.bmat, self._ric.bmat_inv)
+        #    stat = self._ric.bmat_invert()
+        #        assert stat == 0
 
-    #    return self._ric.bmat_inv, self._ric.rank
+        #    return self._ric.bmat_inv, self._ric.rank
         return self._ric.bmat_inv
 
     def project_hessian_np(self, cart_hessian):
@@ -297,14 +304,14 @@ class ric(base,RedIntCoords):
         """
 
         # Check and assign Hessian matrix (Cartesian)
-        assert isinstance(cart_hessian,np.ndarray)
+        assert isinstance(cart_hessian, np.ndarray)
         assert cart_hessian.dtype == np.float64
         assert cart_hessian.shape == self._ric.cart_hessian.shape
-        #assert np.all(cart_hessian == np.transpose(cart_hessian)) # Slow!!!
-        self._ric.cart_hessian[:,:] = cart_hessian
+        # assert np.all(cart_hessian == np.transpose(cart_hessian)) # Slow!!!
+        self._ric.cart_hessian[:, :] = cart_hessian
         # Project Cartesian Hessian to RICs
-    #    import pdb; pdb.set_trace()
-        self._ric.ric_hessian = np.dot(self._ric.bmat_inv.T,
-                np.dot(self._ric.cart_hessian, self._ric.bmat_inv)) 
+        #    import pdb; pdb.set_trace()
+        self._ric.ric_hessian = np.dot(
+            self._ric.bmat_inv.T, np.dot(self._ric.cart_hessian, self._ric.bmat_inv)
+        )
         return self._ric.ric_hessian
-
