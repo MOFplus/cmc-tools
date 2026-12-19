@@ -5,6 +5,11 @@ build:
   os: ubuntu-24.04
   tools:
     python: "3.13"
+  jobs:
+    # Read the Docs clones shallow; the full history with the tags gives the version
+    # (git describe) shown in the docs
+    post_checkout:
+      - git fetch --unshallow --tags || true
 
 sphinx:
   configuration: doc/conf.py

@@ -20,6 +20,8 @@ uses. molsys and weaver also work without LAMMPS.
 Force field parameters are assigned from the force field database server `ffdb.aci.rub.de`.
 The public force fields can be read without an account.
 
+Documentation: <https://cmc-tools.readthedocs.io>
+
 ## Installation
 
 You need Linux (tested on Ubuntu 24.04 based systems), git, a C/C++ compiler, CMake, make,
@@ -151,7 +153,11 @@ in `traj` (here every 100 steps) and a restart. pylmps runs in parallel with MPI
 
 ## Documentation
 
-More documentation is in [doc/](doc/). The API documentation is generated from the docstrings.
+The documentation (user guide and API reference) is at <https://cmc-tools.readthedocs.io>:
+`stable` is the latest release, `latest` the main branch. Its sources are in [doc/](doc/); the
+API reference is generated from the docstrings.
+
+To build it locally run `pixi run docs` and open `doc/_build/html/index.html`.
 
 ## License
 

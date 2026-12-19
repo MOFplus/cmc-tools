@@ -1,0 +1,8 @@
+/* cmc-tools additions to the sphinx_rtd_theme */
+
+/* the theme keeps table cells on one line (white-space: nowrap), so tables with longer
+   text get wider than the page and need a horizontal scrollbar: wrap the text instead */
+.wy-table-responsive table td,
+.wy-table-responsive table th {
+    white-space: normal;
+}

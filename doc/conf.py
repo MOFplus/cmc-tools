@@ -21,10 +21,18 @@ project = "cmc-tools"
 author = "CMC group, Ruhr University Bochum"
 copyright = "2021-2026, " + author
 
+# version stamp (git describe in a checkout): molsys/util/version.py needs only the
+# standard library, so it is loaded directly; importing molsys would need mpi4py, which is
+# not installed on Read the Docs (it is mocked only while autodoc runs)
 try:
-    from molsys.util.version import get_stamp
+    import importlib.util
 
-    release = get_stamp()["version"]
+    _spec = importlib.util.spec_from_file_location(
+        "_cmc_version", ROOT / "src" / "molsys" / "util" / "version.py"
+    )
+    _version = importlib.util.module_from_spec(_spec)
+    _spec.loader.exec_module(_version)
+    release = _version.get_stamp()["version"]
 except Exception:
     release = "unknown"
 version = release
@@ -95,3 +103,6 @@ napoleon_numpy_docstring = True
 
 html_theme = "sphinx_rtd_theme"
 html_title = f"cmc-tools {release}"
+html_static_path = ["_static"]
+# table cells wrap their text (the theme keeps them on one line)
+html_css_files = ["custom.css"]
